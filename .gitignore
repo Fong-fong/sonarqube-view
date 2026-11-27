@@ -1,0 +1,6 @@
+*.exe
+sonar-report/
+sonar-issues.md
+bin/
+dist/
+*~

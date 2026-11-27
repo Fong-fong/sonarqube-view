@@ -1,0 +1,34 @@
+# Add to your project's .gitlab-ci.yml.
+# CI/CD variables: SONAR_HOST_URL, SONAR_TOKEN (masked), SONAR_PROJECT_KEY.
+# SONA_URL points at the linux-amd64 binary from a sona release
+# (e.g. a GitLab generic package or release asset of this repo).
+
+stages: [scan, report]
+
+sonar-scan:
+  stage: scan
+  image: sonarsource/sonar-scanner-cli:latest
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - sonar-scanner -Dsonar.projectKey=$SONAR_PROJECT_KEY
+  artifacts:
+    paths: [.scannerwork/report-task.txt]   # sona reads the analysis task id from here
+    expire_in: 1 day
+
+sonar-report:
+  stage: report
+  image: alpine:3
+  needs: [sonar-scan]
+  variables:
+    SONA_URL: https://gitlab.example.com/api/v4/projects/<id>/packages/generic/sona/<ver>/sona-<ver>-linux-amd64
+  script:
+    # JOB-TOKEN works when this project is on the sona project's job token allowlist
+    - wget -q --header "JOB-TOKEN: $CI_JOB_TOKEN" -O /usr/local/bin/sona "$SONA_URL" && chmod +x /usr/local/bin/sona
+    - sona ci -out sonar-report   # exits 1 when the quality gate is ERROR
+  artifacts:
+    when: always            # keep the reports even when the gate fails the job
+    expose_as: SonarQube report
+    paths: [sonar-report/index.html]
+    reports:
+      codequality: sonar-report/gl-code-quality-report.json
