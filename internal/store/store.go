@@ -1,0 +1,68 @@
+// Package store holds the one shared Snapshot the TUI and web read. Only the
+// in-flight fetch goroutine writes it, and concurrent refreshes share that fetch.
+package store
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"sonarqube-view/internal/core"
+)
+
+type Store struct {
+	fetch   func(context.Context) (core.Result, error)
+	timeout time.Duration
+
+	cur      atomic.Pointer[core.Snapshot]
+	mu       sync.Mutex
+	inflight chan struct{} // closed when the running fetch has stored its result
+}
+
+// New wraps fetch (usually sonar.Client.Load). timeout bounds one fetch,
+// since it no longer follows any single caller's context.
+func New(fetch func(context.Context) (core.Result, error), timeout time.Duration) *Store {
+	return &Store{fetch: fetch, timeout: timeout}
+}
+
+// Get returns the current snapshot without touching SonarQube.
+func (s *Store) Get() core.Snapshot {
+	if p := s.cur.Load(); p != nil {
+		return *p
+	}
+	return core.Snapshot{}
+}
+
+// Refresh fetches again, or joins a fetch already running, and returns the
+// resulting snapshot. If ctx ends first it returns the current snapshot; the
+// shared fetch keeps going for the other callers.
+func (s *Store) Refresh(ctx context.Context) core.Snapshot {
+	s.mu.Lock()
+	done := s.inflight
+	if done == nil {
+		done = make(chan struct{})
+		s.inflight = done
+		go s.run(context.WithoutCancel(ctx), done)
+	}
+	s.mu.Unlock()
+
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+	return s.Get()
+}
+
+func (s *Store) run(ctx context.Context, done chan struct{}) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	r, err := s.fetch(ctx)
+	cancel()
+	next := core.NextSnapshot(s.Get(), r, err, time.Now())
+	s.cur.Store(&next)
+
+	s.mu.Lock()
+	s.inflight = nil
+	s.mu.Unlock()
+	close(done)
+}

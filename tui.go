@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"time"
 
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
@@ -13,7 +12,7 @@ import (
 
 	"sonarqube-view/internal/core"
 	"sonarqube-view/internal/report"
-	"sonarqube-view/internal/sonar"
+	"sonarqube-view/internal/store"
 )
 
 const exportFile = "sonar-issues.md"
@@ -27,13 +26,7 @@ var (
 	gateFail = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("1"))
 )
 
-type loadedMsg struct {
-	project string
-	issues  []core.Issue
-	gate    core.Gate
-	at      time.Time
-	err     error
-}
+type snapshotMsg core.Snapshot
 
 type exportedMsg struct {
 	n   int
@@ -41,15 +34,12 @@ type exportedMsg struct {
 }
 
 type model struct {
-	ctx               context.Context
-	c                 *sonar.Client
-	project, taskFile string
-	wait              time.Duration
+	ctx  context.Context
+	st   *store.Store
+	host string
 
 	loading bool
-	err     error
-	gate    core.Gate
-	issues  []core.Issue
+	snap    core.Snapshot
 	shown   []core.Issue
 	filter  int
 	status  string
@@ -57,24 +47,22 @@ type model struct {
 	tbl     table.Model
 }
 
-func newModel(ctx context.Context, c *sonar.Client, project, taskFile string, wait time.Duration) model {
+func newModel(ctx context.Context, st *store.Store, host string) model {
 	tbl := table.New(table.WithFocused(true))
-	st := table.DefaultStyles()
-	st.Selected = st.Selected.Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
-	tbl.SetStyles(st)
-	return model{ctx: ctx, c: c, project: project, taskFile: taskFile, wait: wait, loading: true, width: 100, tbl: tbl}
+	styles := table.DefaultStyles()
+	styles.Selected = styles.Selected.Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
+	tbl.SetStyles(styles)
+	return model{ctx: ctx, st: st, host: host, loading: true, width: 100, tbl: tbl}
 }
 
-func runTUI(ctx context.Context, c *sonar.Client, project, taskFile string, wait time.Duration) error {
-	_, err := tea.NewProgram(newModel(ctx, c, project, taskFile, wait), tea.WithContext(ctx)).Run()
+func runTUI(ctx context.Context, st *store.Store, host string) error {
+	_, err := tea.NewProgram(newModel(ctx, st, host), tea.WithContext(ctx)).Run()
 	return err
 }
 
-func (m model) load() tea.Cmd {
-	return func() tea.Msg {
-		r, err := m.c.Load(m.ctx, m.project, m.taskFile, m.wait)
-		return loadedMsg{r.Project, r.Issues, r.Gate, time.Now(), err}
-	}
+// refreshCmd is the shell side of loading: it goes through the shared store.
+func refreshCmd(ctx context.Context, st *store.Store) tea.Cmd {
+	return func() tea.Msg { return snapshotMsg(st.Refresh(ctx)) }
 }
 
 // export is the shell side of the "e" key: it writes the checklist to disk.
@@ -84,15 +72,15 @@ func export(host string, r core.Result) tea.Cmd {
 	}
 }
 
-func (m model) Init() tea.Cmd { return m.load() }
+func (m model) Init() tea.Cmd { return refreshCmd(m.ctx, m.st) }
 
 func (m *model) refresh() {
-	m.shown = core.FilterBySeverity(m.issues, filters[m.filter])
+	m.shown = core.FilterBySeverity(m.snap.Result.Issues, filters[m.filter])
 	msgW := max(m.width-9-13-40-10, 20)
 	m.tbl.SetColumns([]table.Column{{Title: "Severity", Width: 9}, {Title: "Type", Width: 13}, {Title: "Location", Width: 40}, {Title: "Message", Width: msgW}})
 	rows := make([]table.Row, len(m.shown))
 	for i, is := range m.shown {
-		rows[i] = table.Row{is.Severity, is.Type, report.Loc(m.project, is), is.Message}
+		rows[i] = table.Row{is.Severity, is.Type, report.Loc(m.snap.Result.Project, is), is.Message}
 	}
 	m.tbl.SetRows(rows)
 	m.tbl.SetCursor(min(max(m.tbl.Cursor(), 0), len(rows)-1)) // keep the cursor on a row; -1 only when empty
@@ -106,11 +94,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tbl.SetHeight(max(msg.Height-8, 3)) // head 1 + table header 2 + detail 2 + help 1 + spare
 		m.refresh()
 		return m, nil
-	case loadedMsg:
-		m.loading, m.err = false, msg.err
-		if msg.err == nil {
-			m.project, m.issues, m.gate = msg.project, msg.issues, msg.gate
-			m.status = "loaded " + msg.at.Format("15:04:05")
+	case snapshotMsg:
+		m.loading, m.snap = false, core.Snapshot(msg)
+		if m.snap.Err != nil {
+			m.status = gateFail.Render("refresh failed: " + m.snap.Err.Error())
+		} else {
+			m.status = "loaded " + m.snap.At.Format("15:04:05")
 		}
 		m.refresh()
 		return m, nil
@@ -131,9 +120,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "r":
 			m.loading = true
-			return m, m.load()
+			return m, refreshCmd(m.ctx, m.st)
 		case "e":
-			return m, export(m.c.Host, core.Result{Project: m.project, Issues: m.shown, Gate: m.gate})
+			r := m.snap.Result
+			r.Issues = m.shown
+			return m, export(m.host, r)
 		}
 	}
 	var cmd tea.Cmd
@@ -148,17 +139,20 @@ func (m model) View() tea.View {
 }
 
 func (m model) body() string {
-	if m.err != nil {
-		return gateFail.Render("error: ") + m.err.Error() + "\n\n" + dim.Render("r retry · q quit") + "\n"
+	r := m.snap.Result
+	if m.snap.At.IsZero() { // nothing loaded yet
+		if m.snap.Err != nil {
+			return gateFail.Render("error: ") + m.snap.Err.Error() + "\n\n" + dim.Render("r retry · q quit") + "\n"
+		}
+		if m.loading {
+			return "Waiting for SonarQube analysis and loading issues…\n"
+		}
 	}
-	if m.loading && m.issues == nil {
-		return "Waiting for SonarQube analysis and loading issues…\n"
+	g := gateOK.Render(r.Gate.Status)
+	if r.Gate.Status != "OK" {
+		g = gateFail.Render(r.Gate.Status)
 	}
-	g := gateOK.Render(m.gate.Status)
-	if m.gate.Status != "OK" {
-		g = gateFail.Render(m.gate.Status)
-	}
-	head := fmt.Sprintf("%s  gate %s  %d/%d issues  filter %s", bold.Render(m.project), g, len(m.shown), len(m.issues), bold.Render(filters[m.filter]))
+	head := fmt.Sprintf("%s  gate %s  %d/%d issues  filter %s", bold.Render(r.Project), g, len(m.shown), len(r.Issues), bold.Render(filters[m.filter]))
 	if m.loading {
 		head += dim.Render("  reloading…")
 	}
@@ -166,7 +160,7 @@ func (m model) body() string {
 	if i := m.tbl.Cursor(); i >= 0 && i < len(m.shown) { // Cursor is -1 on an empty table
 		is := m.shown[i]
 		detail = fmt.Sprintf("%s  %s\n%s", bold.Render(is.Rule), is.Message,
-			dim.Render(m.c.Host+"/project/issues?id="+m.project+"&open="+is.Key))
+			dim.Render(m.host+"/project/issues?id="+r.Project+"&open="+is.Key))
 	}
 	help := dim.Render("↑/↓ move · s severity filter · e export " + exportFile + " · r reload · q quit")
 	return head + "\n" + m.tbl.View() + "\n" + lipgloss.NewStyle().Width(m.width).Render(detail) + "\n" + help + "  " + m.status

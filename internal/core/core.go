@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Issue struct {
@@ -120,4 +121,22 @@ func ResolveTask(explicitProject string, task map[string]string, taskFile string
 		return "", "", fmt.Errorf("set SONAR_PROJECT_KEY or run after sonar-scanner so %s exists", taskFile)
 	}
 	return project, task["ceTaskId"], nil
+}
+
+// Snapshot is what the TUI and web show: the last good Result, when it was
+// loaded, and the error of the latest refresh if that one failed.
+type Snapshot struct {
+	Result Result
+	At     time.Time
+	Err    error
+}
+
+// NextSnapshot applies a refresh outcome: success replaces the data, failure
+// keeps the last good data so the screen never goes blank.
+func NextSnapshot(prev Snapshot, r Result, err error, at time.Time) Snapshot {
+	if err != nil {
+		prev.Err = err
+		return prev
+	}
+	return Snapshot{Result: r, At: at}
 }

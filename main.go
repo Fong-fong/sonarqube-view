@@ -16,6 +16,7 @@ import (
 	"sonarqube-view/internal/core"
 	"sonarqube-view/internal/report"
 	"sonarqube-view/internal/sonar"
+	"sonarqube-view/internal/store"
 )
 
 // version is set at release build time: -ldflags "-X main.version=..."
@@ -110,7 +111,10 @@ func main() {
 
 	switch cmd {
 	case "tui":
-		if err := runTUI(ctx, c, project, *taskFile, *wait); err != nil {
+		st := store.New(func(ctx context.Context) (core.Result, error) {
+			return c.Load(ctx, project, *taskFile, *wait)
+		}, *wait+time.Minute) // a fetch may wait for the analysis, then reads issues and gate
+		if err := runTUI(ctx, st, c.Host); err != nil {
 			log.Fatal(err)
 		}
 	case "export":

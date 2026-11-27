@@ -1,8 +1,10 @@
 package core
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLocation(t *testing.T) {
@@ -121,5 +123,26 @@ func TestResolveTask(t *testing.T) {
 		if (c.errText == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.errText)) {
 			t.Errorf("%s: err %v", c.name, err)
 		}
+	}
+}
+
+func TestNextSnapshot(t *testing.T) {
+	t1, t2 := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), time.Date(2026, 11, 27, 10, 5, 0, 0, time.UTC)
+	good := Result{Project: "proj", Gate: Gate{Status: "OK"}}
+	boom := errors.New("sonarqube down")
+
+	s := NextSnapshot(Snapshot{}, good, nil, t1)
+	if s.Result.Gate.Status != "OK" || !s.At.Equal(t1) || s.Err != nil {
+		t.Fatalf("first load: %+v", s)
+	}
+
+	s = NextSnapshot(s, Result{}, boom, t2)
+	if s.Result.Project != "proj" || !s.At.Equal(t1) || s.Err != boom {
+		t.Fatalf("failed refresh must keep the last good data and its time: %+v", s)
+	}
+
+	s = NextSnapshot(s, Result{Project: "proj", Gate: Gate{Status: "ERROR"}}, nil, t2)
+	if s.Result.Gate.Status != "ERROR" || !s.At.Equal(t2) || s.Err != nil {
+		t.Fatalf("successful refresh must replace data and clear the error: %+v", s)
 	}
 }
