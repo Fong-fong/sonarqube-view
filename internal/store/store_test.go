@@ -100,3 +100,24 @@ func TestCallerCancelDoesNotCancelSharedFetch(t *testing.T) {
 		t.Fatalf("shared fetch saw its context cancelled: %v", fetchErr)
 	}
 }
+
+// A panicking fetch must not leave the store stuck on a fetch that never ends.
+func TestPanickingFetchDoesNotWedgeTheStore(t *testing.T) {
+	panicky := true
+	s := New(func(context.Context) (core.Result, error) {
+		if panicky {
+			panic("boom")
+		}
+		return core.Result{Project: "proj"}, nil
+	}, time.Second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if snap := s.Refresh(ctx); snap.Err == nil {
+		t.Fatalf("want the panic reported as an error, got %+v", snap)
+	}
+	panicky = false
+	if snap := s.Refresh(ctx); snap.Result.Project != "proj" || snap.Err != nil {
+		t.Fatalf("store did not recover after a panic: %+v", snap)
+	}
+}

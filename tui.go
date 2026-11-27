@@ -160,7 +160,7 @@ func (m model) body() string {
 	if i := m.tbl.Cursor(); i >= 0 && i < len(m.shown) { // Cursor is -1 on an empty table
 		is := m.shown[i]
 		detail = fmt.Sprintf("%s  %s\n%s", bold.Render(is.Rule), is.Message,
-			dim.Render(m.host+"/project/issues?id="+r.Project+"&open="+is.Key))
+			dim.Render(core.IssueURL(m.host, r.Project, is.Key)))
 	}
 	help := dim.Render("↑/↓ move · s severity filter · e export " + exportFile + " · r reload · q quit")
 	return head + "\n" + m.tbl.View() + "\n" + lipgloss.NewStyle().Width(m.width).Render(detail) + "\n" + help + "  " + m.status

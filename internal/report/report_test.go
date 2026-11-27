@@ -77,3 +77,11 @@ func TestMarkdown(t *testing.T) {
 		t.Errorf("unexpected checklist line in:\n%s", s)
 	}
 }
+
+func TestHTMLEscapesIssueLink(t *testing.T) {
+	r := core.Result{Project: "com.acme:app", Issues: []core.Issue{{Key: "K1", Severity: "MAJOR", Component: "com.acme:app:a.go"}}}
+	b, _ := HTML("http://sq", r)
+	if !strings.Contains(strings.ToLower(string(b)), "id=com.acme%3aapp&open=k1") {
+		t.Errorf("HTML link not escaped:\n%s", b)
+	}
+}

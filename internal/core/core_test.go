@@ -146,3 +146,17 @@ func TestNextSnapshot(t *testing.T) {
 		t.Fatalf("successful refresh must replace data and clear the error: %+v", s)
 	}
 }
+
+func TestIssueURL(t *testing.T) {
+	cases := []struct{ project, key, want string }{
+		{"proj", "AYx1", "http://sq/project/issues?id=proj&open=AYx1"},
+		// Maven-style keys contain ":"; "&" or a space would otherwise break the query
+		{"com.acme:app", "AYx1", "http://sq/project/issues?id=com.acme%3Aapp&open=AYx1"},
+		{"a&b c", "K&1", "http://sq/project/issues?id=a%26b+c&open=K%261"},
+	}
+	for _, c := range cases {
+		if got := IssueURL("http://sq", c.project, c.key); got != c.want {
+			t.Errorf("%q %q: got %s", c.project, c.key, got)
+		}
+	}
+}

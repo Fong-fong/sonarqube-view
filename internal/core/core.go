@@ -4,6 +4,7 @@ package core
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -139,4 +140,9 @@ func NextSnapshot(prev Snapshot, r Result, err error, at time.Time) Snapshot {
 		return prev
 	}
 	return Snapshot{Result: r, At: at}
+}
+
+// IssueURL links to one issue in the SonarQube UI, with the query escaped.
+func IssueURL(host, project, key string) string {
+	return host + "/project/issues?" + url.Values{"id": {project}, "open": {key}}.Encode()
 }

@@ -130,3 +130,15 @@ func TestTUIReloadUsesStore(t *testing.T) {
 		t.Fatalf("got %#v", msg)
 	}
 }
+
+func TestTUIIssueLinkIsEscaped(t *testing.T) {
+	r := core.Result{Project: "com.acme:app", Gate: core.Gate{Status: "OK"}, Issues: []core.Issue{
+		{Key: "K1", Rule: "go:S1", Severity: "MAJOR", Component: "com.acme:app:a.go", Line: 1, Message: "m"},
+	}}
+	var tm tea.Model = newModel(context.Background(), fakeStore(r, nil), "http://sq")
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	tm, _ = tm.Update(snapshotMsg{Result: r, At: time.Now()})
+	if c := tm.(model).View().Content; !strings.Contains(c, "http://sq/project/issues?id=com.acme%3Aapp&open=K1") {
+		t.Errorf("link not escaped in:\n%s", c)
+	}
+}

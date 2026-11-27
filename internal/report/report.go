@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -117,8 +116,8 @@ func Markdown(host string, r core.Result) []byte {
 			}
 			fmt.Fprintf(&b, "\n## %s\n\n", title)
 		}
-		fmt.Fprintf(&b, "- [ ] `%s` **%s %s** %s — rule `%s` — %s/project/issues?id=%s&open=%s\n",
-			is.Location(r.Project), is.Severity, is.Type, is.Message, is.Rule, host, url.QueryEscape(r.Project), is.Key)
+		fmt.Fprintf(&b, "- [ ] `%s` **%s %s** %s — rule `%s` — %s\n",
+			is.Location(r.Project), is.Severity, is.Type, is.Message, is.Rule, core.IssueURL(host, r.Project, is.Key))
 	}
 	return []byte(b.String())
 }

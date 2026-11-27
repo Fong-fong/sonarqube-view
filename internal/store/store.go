@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -55,9 +56,7 @@ func (s *Store) Refresh(ctx context.Context) core.Snapshot {
 }
 
 func (s *Store) run(ctx context.Context, done chan struct{}) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	r, err := s.fetch(ctx)
-	cancel()
+	r, err := s.safeFetch(ctx)
 	next := core.NextSnapshot(s.Get(), r, err, time.Now())
 	s.cur.Store(&next)
 
@@ -65,4 +64,17 @@ func (s *Store) run(ctx context.Context, done chan struct{}) {
 	s.inflight = nil
 	s.mu.Unlock()
 	close(done)
+}
+
+// safeFetch turns a panic into an error so run always clears inflight and
+// closes done; otherwise every later Refresh would wait forever.
+func (s *Store) safeFetch(ctx context.Context) (r core.Result, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("fetch panicked: %v", p)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	return s.fetch(ctx)
 }
