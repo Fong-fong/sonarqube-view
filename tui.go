@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/charmbracelet/bubbles/table"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/table"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 const exportFile = "sonar-issues.md"
@@ -44,13 +44,16 @@ type model struct {
 	tbl     table.Model
 }
 
-func runTUI(c *client, project, taskFile string, wait time.Duration) error {
+func newModel(c *client, project, taskFile string, wait time.Duration) model {
 	tbl := table.New(table.WithFocused(true))
 	st := table.DefaultStyles()
 	st.Selected = st.Selected.Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
 	tbl.SetStyles(st)
-	m := model{c: c, project: project, taskFile: taskFile, wait: wait, loading: true, width: 100, tbl: tbl}
-	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
+	return model{c: c, project: project, taskFile: taskFile, wait: wait, loading: true, width: 100, tbl: tbl}
+}
+
+func runTUI(c *client, project, taskFile string, wait time.Duration) error {
+	_, err := tea.NewProgram(newModel(c, project, taskFile, wait)).Run()
 	return err
 }
 
@@ -97,7 +100,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.refresh()
 		return m, nil
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
@@ -122,7 +125,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m model) View() string {
+func (m model) View() tea.View {
+	v := tea.NewView(m.body())
+	v.AltScreen = true
+	return v
+}
+
+func (m model) body() string {
 	if m.err != nil {
 		return gateFail.Render("error: ") + m.err.Error() + "\n\n" + dim.Render("r retry · q quit") + "\n"
 	}
