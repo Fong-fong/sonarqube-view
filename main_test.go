@@ -13,8 +13,8 @@ import (
 	"sonarqube-view/internal/sonar"
 )
 
-// TestRun covers the ci command end to end; field mapping is tested in internal/report.
-func TestRun(t *testing.T) {
+// TestRunCI covers the ci command end to end; field mapping is tested in internal/report.
+func TestRunCI(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/ce/task":
@@ -34,7 +34,7 @@ func TestRun(t *testing.T) {
 	os.WriteFile(taskFile, []byte("projectKey=proj\nceTaskId=T1\n"), 0o644)
 	out := filepath.Join(dir, "out")
 
-	gate, err := run(context.Background(), sonar.New(srv.URL, "tok"), "", taskFile, out, time.Second)
+	gate, err := runCI(context.Background(), sonar.New(srv.URL, "tok"), "", taskFile, out, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,14 +11,34 @@ import (
 	"time"
 )
 
+// Severity is SonarQube's issue severity, BLOCKER (worst) to INFO.
+type Severity string
+
+const (
+	Blocker  Severity = "BLOCKER"
+	Critical Severity = "CRITICAL"
+	Major    Severity = "MAJOR"
+	Minor    Severity = "MINOR"
+	Info     Severity = "INFO"
+)
+
+// Severities lists every severity, worst first.
+var Severities = []Severity{Blocker, Critical, Major, Minor, Info}
+
+// GateStatus is a quality gate result: OK, ERROR or NONE (no gate computed).
+type GateStatus string
+
+// Failed reports whether the gate blocks: only ERROR does.
+func (g GateStatus) Failed() bool { return g == "ERROR" }
+
 type Issue struct {
-	Key       string `json:"key"`
-	Rule      string `json:"rule"`
-	Severity  string `json:"severity"`
-	Type      string `json:"type"`
-	Component string `json:"component"`
-	Line      int    `json:"line"`
-	Message   string `json:"message"`
+	Key       string   `json:"key"`
+	Rule      string   `json:"rule"`
+	Severity  Severity `json:"severity"`
+	Type      string   `json:"type"`
+	Component string   `json:"component"`
+	Line      int      `json:"line"`
+	Message   string   `json:"message"`
 }
 
 type Condition struct {
@@ -30,7 +50,7 @@ type Condition struct {
 }
 
 type Gate struct {
-	Status     string      `json:"status"` // OK, ERROR or NONE
+	Status     GateStatus  `json:"status"`
 	Conditions []Condition `json:"conditions"`
 }
 
@@ -59,20 +79,20 @@ func (is Issue) Location(project string) string {
 	return p + ":" + strconv.Itoa(is.Line)
 }
 
-var severityRank = map[string]int{"BLOCKER": 0, "CRITICAL": 1, "MAJOR": 2, "MINOR": 3, "INFO": 4}
-
 // SortBySeverity returns a copy sorted BLOCKER first, keeping order within a severity.
 func SortBySeverity(issues []Issue) []Issue {
 	out := slices.Clone(issues)
-	slices.SortStableFunc(out, func(a, b Issue) int { return severityRank[a.Severity] - severityRank[b.Severity] })
+	slices.SortStableFunc(out, func(a, b Issue) int {
+		return slices.Index(Severities, a.Severity) - slices.Index(Severities, b.Severity)
+	})
 	return out
 }
 
-// FilterBySeverity keeps issues of one severity; "ALL" keeps every issue.
-func FilterBySeverity(issues []Issue, severity string) []Issue {
+// FilterBySeverity keeps the issues of one severity.
+func FilterBySeverity(issues []Issue, severity Severity) []Issue {
 	var out []Issue
 	for _, is := range issues {
-		if severity == "ALL" || is.Severity == severity {
+		if is.Severity == severity {
 			out = append(out, is)
 		}
 	}
@@ -100,28 +120,38 @@ func TaskOutcome(id, status, errorMessage string) (done bool, err error) {
 	return false, nil
 }
 
-// ParseTaskFile parses the key=value report-task.txt sonar-scanner writes.
-func ParseTaskFile(content string) map[string]string {
-	m := map[string]string{}
+// Task is what sona needs from the report-task.txt sonar-scanner writes.
+type Task struct {
+	ProjectKey string
+	CETaskID   string // background analysis to wait for; "" when none
+}
+
+// ParseTaskFile parses the key=value report-task.txt.
+func ParseTaskFile(content string) Task {
+	var t Task
 	for _, line := range strings.Split(content, "\n") {
-		if k, v, ok := strings.Cut(strings.TrimRight(line, "\r"), "="); ok {
-			m[k] = v
+		k, v, _ := strings.Cut(strings.TrimRight(line, "\r"), "=")
+		switch k {
+		case "projectKey":
+			t.ProjectKey = v
+		case "ceTaskId":
+			t.CETaskID = v
 		}
 	}
-	return m
+	return t
 }
 
 // ResolveTask picks the project key (explicit value first, then the task file)
 // and the analysis task to wait for ("" when there is none).
-func ResolveTask(explicitProject string, task map[string]string, taskFile string) (project, ceTaskID string, err error) {
+func ResolveTask(explicitProject string, task Task, taskFile string) (project, ceTaskID string, err error) {
 	project = explicitProject
 	if project == "" {
-		project = task["projectKey"]
+		project = task.ProjectKey
 	}
 	if project == "" {
 		return "", "", fmt.Errorf("set SONAR_PROJECT_KEY or run after sonar-scanner so %s exists", taskFile)
 	}
-	return project, task["ceTaskId"], nil
+	return project, task.CETaskID, nil
 }
 
 // Snapshot is what the TUI and web show: the last good Result, when it was
@@ -131,6 +161,9 @@ type Snapshot struct {
 	At     time.Time
 	Err    error
 }
+
+// Loaded reports whether any refresh has succeeded yet.
+func (s Snapshot) Loaded() bool { return !s.At.IsZero() }
 
 // NextSnapshot applies a refresh outcome: success replaces the data, failure
 // keeps the last good data so the screen never goes blank.

@@ -34,8 +34,8 @@ Environment: SONAR_HOST_URL, SONAR_TOKEN, SONAR_PROJECT_KEY (optional when
 .scannerwork/report-task.txt exists). Run "sona <command> -h" for flags.
 `
 
-// run is the CI mode: writes the reports and returns the gate status.
-func run(ctx context.Context, c *sonar.Client, project, taskFile, outDir string, wait time.Duration) (string, error) {
+// runCI writes the reports and returns the gate status.
+func runCI(ctx context.Context, c *sonar.Client, project, taskFile, outDir string, wait time.Duration) (core.GateStatus, error) {
 	r, err := c.Load(ctx, project, taskFile, wait)
 	if err != nil {
 		return "", err
@@ -92,7 +92,7 @@ func main() {
 	failGate := new(bool)
 	switch cmd {
 	case "export":
-		out = fs.String("o", "sonar-issues.md", "output Markdown file")
+		out = fs.String("o", exportFile, "output Markdown file")
 	case "ci":
 		out = fs.String("out", "sonar-report", "output directory")
 		failGate = fs.Bool("fail-on-gate", true, "exit 1 when the quality gate is ERROR")
@@ -127,11 +127,11 @@ func main() {
 		}
 		fmt.Printf("%s: %d open issues -> %s\n", r.Project, len(r.Issues), *out)
 	case "ci":
-		status, err := run(ctx, c, project, *taskFile, *out, *wait)
+		status, err := runCI(ctx, c, project, *taskFile, *out, *wait)
 		if err != nil {
 			log.Fatal(err)
 		}
-		if *failGate && status == "ERROR" {
+		if *failGate && status.Failed() {
 			fmt.Fprintln(os.Stderr, "quality gate failed")
 			os.Exit(1)
 		}

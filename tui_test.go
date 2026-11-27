@@ -142,3 +142,14 @@ func TestTUIIssueLinkIsEscaped(t *testing.T) {
 		t.Errorf("link not escaped in:\n%s", c)
 	}
 }
+
+func TestTUIFilterCyclesBackToAll(t *testing.T) {
+	var tm tea.Model = loadedModel(t)
+	for range len(core.Severities) + 1 { // ALL -> BLOCKER .. INFO -> ALL
+		tm, _ = tm.Update(key('s'))
+	}
+	m := tm.(model)
+	if m.filterName() != "ALL" || len(m.shown) != 2 {
+		t.Fatalf("filter %s shows %d issues", m.filterName(), len(m.shown))
+	}
+}

@@ -27,7 +27,8 @@ func New(fetch func(context.Context) (core.Result, error), timeout time.Duration
 	return &Store{fetch: fetch, timeout: timeout}
 }
 
-// Get returns the current snapshot without touching SonarQube.
+// Get returns the current snapshot without touching SonarQube. Its Issues
+// slice is shared with every other reader: treat it as read-only.
 func (s *Store) Get() core.Snapshot {
 	if p := s.cur.Load(); p != nil {
 		return *p
@@ -36,8 +37,8 @@ func (s *Store) Get() core.Snapshot {
 }
 
 // Refresh fetches again, or joins a fetch already running, and returns the
-// resulting snapshot. If ctx ends first it returns the current snapshot; the
-// shared fetch keeps going for the other callers.
+// resulting snapshot. If ctx ends first it returns the current snapshot with
+// Err set to ctx.Err(); the shared fetch keeps going for the other callers.
 func (s *Store) Refresh(ctx context.Context) core.Snapshot {
 	s.mu.Lock()
 	done := s.inflight
@@ -50,9 +51,12 @@ func (s *Store) Refresh(ctx context.Context) core.Snapshot {
 
 	select {
 	case <-done:
+		return s.Get()
 	case <-ctx.Done():
+		snap := s.Get()
+		snap.Err = ctx.Err() // only this caller's copy; the stored snapshot is untouched
+		return snap
 	}
-	return s.Get()
 }
 
 func (s *Store) run(ctx context.Context, done chan struct{}) {

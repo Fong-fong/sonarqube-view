@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +49,7 @@ func TestSortBySeverity(t *testing.T) {
 
 func TestFilterBySeverity(t *testing.T) {
 	in := []Issue{{Key: "b1", Severity: "BLOCKER"}, {Key: "m1", Severity: "MINOR"}, {Key: "b2", Severity: "BLOCKER"}}
-	cases := map[string]string{"ALL": "b1,m1,b2", "BLOCKER": "b1,b2", "MINOR": "m1", "INFO": ""}
+	cases := map[Severity]string{Blocker: "b1,b2", Minor: "m1", Info: ""}
 	for sev, want := range cases {
 		if got := keys(FilterBySeverity(in, sev)); got != want {
 			t.Errorf("%s: got %q want %q", sev, got, want)
@@ -97,23 +98,23 @@ func TestTaskOutcome(t *testing.T) {
 }
 
 func TestParseTaskFile(t *testing.T) {
-	m := ParseTaskFile("projectKey=proj\r\nserverUrl=http://sq\nceTaskUrl=http://sq/api/ce/task?id=T1\nceTaskId=T1\n\njunk\n")
-	if m["projectKey"] != "proj" || m["ceTaskId"] != "T1" || m["ceTaskUrl"] != "http://sq/api/ce/task?id=T1" {
-		t.Errorf("got %v", m)
+	got := ParseTaskFile("projectKey=proj\r\nserverUrl=http://sq\nceTaskUrl=http://sq/api/ce/task?id=T1\nceTaskId=T1\n\njunk\n")
+	if got != (Task{ProjectKey: "proj", CETaskID: "T1"}) {
+		t.Errorf("got %+v", got)
 	}
 }
 
 func TestResolveTask(t *testing.T) {
-	task := map[string]string{"projectKey": "fromfile", "ceTaskId": "T1"}
+	task := Task{ProjectKey: "fromfile", CETaskID: "T1"}
 	cases := []struct {
 		name, explicit       string
-		task                 map[string]string
+		task                 Task
 		project, id, errText string
 	}{
 		{"env wins over the task file", "fromenv", task, "fromenv", "T1", ""},
 		{"falls back to the task file", "", task, "fromfile", "T1", ""},
-		{"no task file: no wait", "fromenv", map[string]string{}, "fromenv", "", ""},
-		{"no project anywhere", "", map[string]string{}, "", "", "SONAR_PROJECT_KEY"},
+		{"no task file: no wait", "fromenv", Task{}, "fromenv", "", ""},
+		{"no project anywhere", "", Task{}, "", "", "SONAR_PROJECT_KEY"},
 	}
 	for _, c := range cases {
 		p, id, err := ResolveTask(c.explicit, c.task, ".scannerwork/report-task.txt")
@@ -158,5 +159,33 @@ func TestIssueURL(t *testing.T) {
 		if got := IssueURL("http://sq", c.project, c.key); got != c.want {
 			t.Errorf("%q %q: got %s", c.project, c.key, got)
 		}
+	}
+}
+
+func TestSeveritiesOrder(t *testing.T) {
+	want := []Severity{"BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO"}
+	if !slices.Equal(Severities, want) {
+		t.Errorf("got %v", Severities)
+	}
+}
+
+func TestGateFailed(t *testing.T) {
+	for status, want := range map[GateStatus]bool{"ERROR": true, "OK": false, "NONE": false, "": false} {
+		if got := status.Failed(); got != want {
+			t.Errorf("%q: got %v", status, got)
+		}
+	}
+}
+
+func TestSnapshotLoaded(t *testing.T) {
+	at := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
+	if (Snapshot{}).Loaded() {
+		t.Error("zero snapshot is not loaded")
+	}
+	if NextSnapshot(Snapshot{}, Result{}, errors.New("down"), at).Loaded() {
+		t.Error("a first load that failed is not loaded")
+	}
+	if !NextSnapshot(Snapshot{}, Result{Project: "p"}, nil, at).Loaded() {
+		t.Error("a successful load is loaded")
 	}
 }

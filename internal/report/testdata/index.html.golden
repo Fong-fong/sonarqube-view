@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>SonarQube · com.acme:app</title>
+<style>
+body{font:14px system-ui,sans-serif;margin:2rem;color:#1f2328}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.35rem .6rem;border-bottom:1px solid #d0d7de;vertical-align:top}
+th{background:#f6f8fa}.OK{color:#1a7f37}.ERROR{color:#cf222e}code{font-size:12px}
+.BLOCKER,.CRITICAL{color:#cf222e;font-weight:600}.MAJOR{color:#bc4c00}.MINOR{color:#9a6700}.INFO{color:#57606a}
+</style></head><body>
+<h1>com.acme:app</h1>
+<p>Quality gate: <strong class="ERROR">ERROR</strong> · 5 open issues · <a href="http://sq/dashboard?id=com.acme%3aapp">open in SonarQube</a></p>
+<table><tr><th>Status</th><th>Metric</th><th>Actual</th><th>Threshold</th></tr>
+<tr><td class="ERROR">ERROR</td><td>new_vulnerabilities</td><td>1</td><td>GT 0</td></tr><tr><td class="OK">OK</td><td>new_coverage</td><td>85.2</td><td>LT 80</td></tr>
+</table>
+<h2>Issues</h2>
+<table><tr><th>Severity</th><th>Type</th><th>Location</th><th>Message</th><th>Rule</th></tr>
+<tr><td class="BLOCKER">BLOCKER</td><td>VULNERABILITY</td><td><code>config/db.go:7</code></td>
+<td><a href="http://sq/project/issues?id=com.acme%3aapp&open=A2">&#34;password&#34; detected &lt;here&gt; &amp; there</a></td><td><code>go:S2068</code></td></tr><tr><td class="CRITICAL">CRITICAL</td><td>CODE_SMELL</td><td><code>internal/api/handler.go:42</code></td>
+<td><a href="http://sq/project/issues?id=com.acme%3aapp&open=A1">Add a nested comment</a></td><td><code>go:S1186</code></td></tr><tr><td class="MAJOR">MAJOR</td><td>CODE_SMELL</td><td><code>main.go</code></td>
+<td><a href="http://sq/project/issues?id=com.acme%3aapp&open=A4">1 duplicated blocks of code must be removed</a></td><td><code>common-go:DuplicatedBlocks</code></td></tr><tr><td class="MAJOR">MAJOR</td><td>CODE_SMELL</td><td><code>(project)</code></td>
+<td><a href="http://sq/project/issues?id=com.acme%3aapp&open=A5">project level</a></td><td><code>common:S1</code></td></tr><tr><td class="MINOR">MINOR</td><td>CODE_SMELL</td><td><code>internal/api/handler.go:12</code></td>
+<td><a href="http://sq/project/issues?id=com.acme%3aapp&open=A3">Rename this local variable</a></td><td><code>go:S117</code></td></tr>
+</table></body></html>

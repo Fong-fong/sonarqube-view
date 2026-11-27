@@ -1,0 +1,21 @@
+# SonarQube issues: com.acme:app
+
+Quality gate: ERROR. 5 open issues, grouped by file (paths are relative to the repo root).
+Fix each issue in the code, then tick its box. Rule docs: http://sq/coding_rules?open=<rule>
+
+## (project-level)
+
+- [ ] `` **MAJOR CODE_SMELL** project level — rule `common:S1` — http://sq/project/issues?id=com.acme%3Aapp&open=A5
+
+## config/db.go
+
+- [ ] `config/db.go:7` **BLOCKER VULNERABILITY** "password" detected <here> & there — rule `go:S2068` — http://sq/project/issues?id=com.acme%3Aapp&open=A2
+
+## internal/api/handler.go
+
+- [ ] `internal/api/handler.go:12` **MINOR CODE_SMELL** Rename this local variable — rule `go:S117` — http://sq/project/issues?id=com.acme%3Aapp&open=A3
+- [ ] `internal/api/handler.go:42` **CRITICAL CODE_SMELL** Add a nested comment — rule `go:S1186` — http://sq/project/issues?id=com.acme%3Aapp&open=A1
+
+## main.go
+
+- [ ] `main.go` **MAJOR CODE_SMELL** 1 duplicated blocks of code must be removed — rule `common-go:DuplicatedBlocks` — http://sq/project/issues?id=com.acme%3Aapp&open=A4

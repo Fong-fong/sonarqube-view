@@ -1,0 +1,50 @@
+[
+  {
+    "description": "\"password\" detected \u003chere\u003e \u0026 there",
+    "check_name": "go:S2068",
+    "fingerprint": "A2",
+    "severity": "blocker",
+    "location": {
+      "path": "config/db.go",
+      "lines": {
+        "begin": 7
+      }
+    }
+  },
+  {
+    "description": "Add a nested comment",
+    "check_name": "go:S1186",
+    "fingerprint": "A1",
+    "severity": "critical",
+    "location": {
+      "path": "internal/api/handler.go",
+      "lines": {
+        "begin": 42
+      }
+    }
+  },
+  {
+    "description": "1 duplicated blocks of code must be removed",
+    "check_name": "common-go:DuplicatedBlocks",
+    "fingerprint": "A4",
+    "severity": "major",
+    "location": {
+      "path": "main.go",
+      "lines": {
+        "begin": 1
+      }
+    }
+  },
+  {
+    "description": "Rename this local variable",
+    "check_name": "go:S117",
+    "fingerprint": "A3",
+    "severity": "minor",
+    "location": {
+      "path": "internal/api/handler.go",
+      "lines": {
+        "begin": 12
+      }
+    }
+  }
+]

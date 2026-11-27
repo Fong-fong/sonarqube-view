@@ -17,7 +17,13 @@ import (
 
 const exportFile = "sonar-issues.md"
 
-var filters = []string{"ALL", "BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO"}
+// Table column widths; the message column takes what is left.
+const (
+	sevWidth  = 9
+	typeWidth = 13
+	locWidth  = 40
+	cellPad   = 10 // padding the table adds around the four columns
+)
 
 var (
 	bold     = lipgloss.NewStyle().Bold(true)
@@ -41,7 +47,7 @@ type model struct {
 	loading bool
 	snap    core.Snapshot
 	shown   []core.Issue
-	filter  int
+	filter  int // 0 = all severities, i = core.Severities[i-1]
 	status  string
 	width   int
 	tbl     table.Model
@@ -74,13 +80,25 @@ func export(host string, r core.Result) tea.Cmd {
 
 func (m model) Init() tea.Cmd { return refreshCmd(m.ctx, m.st) }
 
-func (m *model) refresh() {
-	m.shown = core.FilterBySeverity(m.snap.Result.Issues, filters[m.filter])
-	msgW := max(m.width-9-13-40-10, 20)
-	m.tbl.SetColumns([]table.Column{{Title: "Severity", Width: 9}, {Title: "Type", Width: 13}, {Title: "Location", Width: 40}, {Title: "Message", Width: msgW}})
+// filterName is the header label for the current severity filter.
+func (m model) filterName() string {
+	if m.filter == 0 {
+		return "ALL"
+	}
+	return string(core.Severities[m.filter-1])
+}
+
+// rebuildRows recomputes the visible issues and table rows; it fetches nothing.
+func (m *model) rebuildRows() {
+	m.shown = m.snap.Result.Issues
+	if m.filter > 0 {
+		m.shown = core.FilterBySeverity(m.shown, core.Severities[m.filter-1])
+	}
+	msgW := max(m.width-sevWidth-typeWidth-locWidth-cellPad, 20)
+	m.tbl.SetColumns([]table.Column{{Title: "Severity", Width: sevWidth}, {Title: "Type", Width: typeWidth}, {Title: "Location", Width: locWidth}, {Title: "Message", Width: msgW}})
 	rows := make([]table.Row, len(m.shown))
 	for i, is := range m.shown {
-		rows[i] = table.Row{is.Severity, is.Type, report.Loc(m.snap.Result.Project, is), is.Message}
+		rows[i] = table.Row{string(is.Severity), is.Type, report.Loc(m.snap.Result.Project, is), is.Message}
 	}
 	m.tbl.SetRows(rows)
 	m.tbl.SetCursor(min(max(m.tbl.Cursor(), 0), len(rows)-1)) // keep the cursor on a row; -1 only when empty
@@ -92,7 +110,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.tbl.SetWidth(msg.Width)
 		m.tbl.SetHeight(max(msg.Height-8, 3)) // head 1 + table header 2 + detail 2 + help 1 + spare
-		m.refresh()
+		m.rebuildRows()
 		return m, nil
 	case snapshotMsg:
 		m.loading, m.snap = false, core.Snapshot(msg)
@@ -101,7 +119,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.status = "loaded " + m.snap.At.Format("15:04:05")
 		}
-		m.refresh()
+		m.rebuildRows()
 		return m, nil
 	case exportedMsg:
 		if msg.err != nil {
@@ -115,8 +133,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "q", "ctrl+c":
 			return m, tea.Quit
 		case "s":
-			m.filter = (m.filter + 1) % len(filters)
-			m.refresh()
+			m.filter = (m.filter + 1) % (len(core.Severities) + 1)
+			m.rebuildRows()
 			return m, nil
 		case "r":
 			m.loading = true
@@ -140,7 +158,7 @@ func (m model) View() tea.View {
 
 func (m model) body() string {
 	r := m.snap.Result
-	if m.snap.At.IsZero() { // nothing loaded yet
+	if !m.snap.Loaded() {
 		if m.snap.Err != nil {
 			return gateFail.Render("error: ") + m.snap.Err.Error() + "\n\n" + dim.Render("r retry · q quit") + "\n"
 		}
@@ -148,11 +166,11 @@ func (m model) body() string {
 			return "Waiting for SonarQube analysis and loading issues…\n"
 		}
 	}
-	g := gateOK.Render(r.Gate.Status)
-	if r.Gate.Status != "OK" {
-		g = gateFail.Render(r.Gate.Status)
+	g := gateOK.Render(string(r.Gate.Status))
+	if r.Gate.Status != "OK" { // ERROR, or NONE when no gate is set
+		g = gateFail.Render(string(r.Gate.Status))
 	}
-	head := fmt.Sprintf("%s  gate %s  %d/%d issues  filter %s", bold.Render(r.Project), g, len(m.shown), len(r.Issues), bold.Render(filters[m.filter]))
+	head := fmt.Sprintf("%s  gate %s  %d/%d issues  filter %s", bold.Render(r.Project), g, len(m.shown), len(r.Issues), bold.Render(m.filterName()))
 	if m.loading {
 		head += dim.Render("  reloading…")
 	}

@@ -39,7 +39,7 @@ func codeQuality(project string, issues []core.Issue) []CQIssue {
 		cq.Description = is.Message
 		cq.CheckName = is.Rule
 		cq.Fingerprint = is.Key
-		cq.Severity = strings.ToLower(is.Severity) // BLOCKER..INFO map 1:1 onto GitLab's names
+		cq.Severity = strings.ToLower(string(is.Severity)) // BLOCKER..INFO map 1:1 onto GitLab's names
 		cq.Location.Path = path
 		cq.Location.Lines.Begin = max(is.Line, 1)
 		out = append(out, cq)
