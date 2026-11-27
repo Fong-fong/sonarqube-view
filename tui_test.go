@@ -1,21 +1,24 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"sonarqube-view/internal/sonar"
 )
 
 func key(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
 
 func loadedModel(t *testing.T) model {
 	t.Helper()
-	m := newModel(&client{host: "http://sq"}, "proj", "", time.Second)
+	m := newModel(context.Background(), sonar.New("http://sq", ""), "proj", "", time.Second)
 	var tm tea.Model = m
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	tm, _ = tm.Update(loadedMsg{project: "proj", gate: Gate{Status: "ERROR"}, issues: []Issue{
+	tm, _ = tm.Update(loadedMsg{project: "proj", gate: sonar.Gate{Status: "ERROR"}, issues: []sonar.Issue{
 		{Key: "K1", Rule: "go:S1", Severity: "BLOCKER", Type: "BUG", Component: "proj:a.go", Line: 3, Message: "boom"},
 		{Key: "K2", Rule: "go:S2", Severity: "MINOR", Type: "CODE_SMELL", Component: "proj:b.go", Line: 7, Message: "meh"},
 	}})
@@ -59,8 +62,8 @@ func TestTUIQuit(t *testing.T) {
 }
 
 func TestTUIEmptyTableDoesNotPanic(t *testing.T) {
-	m := newModel(&client{host: "http://sq"}, "proj", "", time.Second)
+	m := newModel(context.Background(), sonar.New("http://sq", ""), "proj", "", time.Second)
 	var tm tea.Model = m
-	tm, _ = tm.Update(loadedMsg{project: "proj", gate: Gate{Status: "OK"}})
+	tm, _ = tm.Update(loadedMsg{project: "proj", gate: sonar.Gate{Status: "OK"}})
 	_ = tm.(model).View() // regression: Cursor() is -1 on an empty table
 }

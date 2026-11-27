@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -8,6 +9,9 @@ import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"sonarqube-view/internal/report"
+	"sonarqube-view/internal/sonar"
 )
 
 const exportFile = "sonar-issues.md"
@@ -23,44 +27,45 @@ var (
 
 type loadedMsg struct {
 	project string
-	issues  []Issue
-	gate    Gate
+	issues  []sonar.Issue
+	gate    sonar.Gate
 	err     error
 }
 
 type model struct {
-	c                 *client
+	ctx               context.Context
+	c                 *sonar.Client
 	project, taskFile string
 	wait              time.Duration
 
 	loading bool
 	err     error
-	gate    Gate
-	issues  []Issue
-	shown   []Issue
+	gate    sonar.Gate
+	issues  []sonar.Issue
+	shown   []sonar.Issue
 	filter  int
 	status  string
 	width   int
 	tbl     table.Model
 }
 
-func newModel(c *client, project, taskFile string, wait time.Duration) model {
+func newModel(ctx context.Context, c *sonar.Client, project, taskFile string, wait time.Duration) model {
 	tbl := table.New(table.WithFocused(true))
 	st := table.DefaultStyles()
 	st.Selected = st.Selected.Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
 	tbl.SetStyles(st)
-	return model{c: c, project: project, taskFile: taskFile, wait: wait, loading: true, width: 100, tbl: tbl}
+	return model{ctx: ctx, c: c, project: project, taskFile: taskFile, wait: wait, loading: true, width: 100, tbl: tbl}
 }
 
-func runTUI(c *client, project, taskFile string, wait time.Duration) error {
-	_, err := tea.NewProgram(newModel(c, project, taskFile, wait)).Run()
+func runTUI(ctx context.Context, c *sonar.Client, project, taskFile string, wait time.Duration) error {
+	_, err := tea.NewProgram(newModel(ctx, c, project, taskFile, wait), tea.WithContext(ctx)).Run()
 	return err
 }
 
 func (m model) load() tea.Cmd {
 	return func() tea.Msg {
-		p, is, g, err := load(m.c, m.project, m.taskFile, m.wait)
-		return loadedMsg{p, is, g, err}
+		r, err := m.c.Load(m.ctx, m.project, m.taskFile, m.wait)
+		return loadedMsg{r.Project, r.Issues, r.Gate, err}
 	}
 }
 
@@ -75,10 +80,9 @@ func (m *model) refresh() {
 	}
 	msgW := max(m.width-9-13-40-10, 20)
 	m.tbl.SetColumns([]table.Column{{Title: "Severity", Width: 9}, {Title: "Type", Width: 13}, {Title: "Location", Width: 40}, {Title: "Message", Width: msgW}})
-	d := pageData{Project: m.project}
 	rows := make([]table.Row, len(m.shown))
 	for i, is := range m.shown {
-		rows[i] = table.Row{is.Severity, is.Type, d.Loc(is), is.Message}
+		rows[i] = table.Row{is.Severity, is.Type, report.Loc(m.project, is), is.Message}
 	}
 	m.tbl.SetRows(rows)
 	m.tbl.SetCursor(min(max(m.tbl.Cursor(), 0), len(rows)-1)) // keep the cursor on a row; -1 only when empty
@@ -112,7 +116,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.loading = true
 			return m, m.load()
 		case "e":
-			if err := writeMarkdown(exportFile, m.c.host, m.project, m.gate, m.shown); err != nil {
+			if err := report.WriteMarkdown(exportFile, m.c.Host, sonar.Result{Project: m.project, Issues: m.shown, Gate: m.gate}); err != nil {
 				m.status = "export failed: " + err.Error()
 			} else {
 				m.status = "exported " + strconv.Itoa(len(m.shown)) + " issues to " + exportFile
@@ -150,7 +154,7 @@ func (m model) body() string {
 	if i := m.tbl.Cursor(); i >= 0 && i < len(m.shown) { // Cursor is -1 on an empty table
 		is := m.shown[i]
 		detail = fmt.Sprintf("%s  %s\n%s", bold.Render(is.Rule), is.Message,
-			dim.Render(m.c.host+"/project/issues?id="+m.project+"&open="+is.Key))
+			dim.Render(m.c.Host+"/project/issues?id="+m.project+"&open="+is.Key))
 	}
 	help := dim.Render("↑/↓ move · s severity filter · e export " + exportFile + " · r reload · q quit")
 	return head + "\n" + m.tbl.View() + "\n" + lipgloss.NewStyle().Width(m.width).Render(detail) + "\n" + help + "  " + m.status
