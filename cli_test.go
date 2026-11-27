@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -107,5 +108,84 @@ func TestCLIExitCodes(t *testing.T) {
 				t.Errorf("code=%d (want %d) stderr=%q (want %q)", code, c.code, errOut, c.stderrs)
 			}
 		})
+	}
+}
+
+// brokenPipeWriter is stdout after the reader (head, Select-Object -First) has gone.
+type brokenPipeWriter struct{ err error }
+
+func (w brokenPipeWriter) Write([]byte) (int, error) {
+	return 0, &os.PathError{Op: "write", Path: "/dev/stdout", Err: w.err}
+}
+
+// `sona list | head -1` is a normal way to use sona, not an error.
+func TestCLIBrokenPipeIsNotAnError(t *testing.T) {
+	t.Chdir(t.TempDir())
+	env := sonarEnv(fakeSonarQube(t))
+	for _, perr := range brokenPipeErrs { // every form the OS reports it in
+		var errOut bytes.Buffer
+		code := cli(context.Background(), []string{"list"}, func(k string) string { return env[k] }, brokenPipeWriter{perr}, &errOut)
+		if code != 0 || errOut.Len() != 0 {
+			t.Errorf("%v: code=%d stderr=%q", perr, code, errOut.String())
+		}
+	}
+}
+
+// Ctrl+C while sona is waiting on SonarQube cancels the request and exits 130.
+func TestCLICancelMidRequest(t *testing.T) {
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done() // hang until sona gives up
+	}))
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-started; cancel() }()
+	code, out, errOut := runSona(t, ctx, sonarEnv(srv), "list")
+	if code != 130 || out != "" || !strings.Contains(errOut, "interrupted") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+// failingWriter cancels the context and then fails for an unrelated reason.
+type failingWriter struct{ cancel context.CancelFunc }
+
+func (w failingWriter) Write([]byte) (int, error) {
+	w.cancel()
+	return 0, errors.New("disk full")
+}
+
+// An error that is not the cancellation must not be hidden behind "interrupted".
+func TestCLIRealErrorWinsOverInterrupt(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var errOut bytes.Buffer
+	env := sonarEnv(fakeSonarQube(t))
+	code := cli(ctx, []string{"list"}, func(k string) string { return env[k] }, failingWriter{cancel}, &errOut)
+	if code != 1 || !strings.Contains(errOut.String(), "disk full") {
+		t.Fatalf("code=%d stderr=%q", code, errOut.String())
+	}
+}
+
+func TestCLICIWritesReports(t *testing.T) {
+	srv := fakeSonarQube(t) // its gate is ERROR
+	for _, c := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"ci"}, 1},
+		{[]string{"ci", "-fail-on-gate=false"}, 0},
+	} {
+		code, out, errOut := runSona(t, context.Background(), sonarEnv(srv), c.args...)
+		if code != c.code || out != "" || !strings.Contains(errOut, "quality gate ERROR, 2 open issues -> sonar-report") {
+			t.Errorf("%v: code=%d stdout=%q stderr=%q", c.args, code, out, errOut)
+		}
+		for _, f := range []string{"sonar-report/gl-code-quality-report.json", "sonar-report/index.html"} {
+			if _, err := os.Stat(f); err != nil {
+				t.Errorf("%v: %v", c.args, err)
+			}
+		}
 	}
 }

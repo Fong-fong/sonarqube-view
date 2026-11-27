@@ -39,7 +39,11 @@ func JSONLines(host string, r core.Result) ([]byte, error) {
 	enc := json.NewEncoder(&b) // Encode appends the newline
 	enc.SetEscapeHTML(false)
 	for _, is := range r.Issues {
-		err := enc.Encode(listItem{is.Key, is.Severity, is.Type, core.FilePath(r.Project, is.Component), is.Line, is.Rule, is.Message, core.IssueURL(host, r.Project, is.Key)})
+		err := enc.Encode(listItem{
+			Key: is.Key, Severity: is.Severity, Type: is.Type,
+			Path: core.FilePath(r.Project, is.Component), Line: is.Line,
+			Rule: is.Rule, Message: is.Message, URL: core.IssueURL(host, r.Project, is.Key),
+		})
 		if err != nil {
 			return nil, err
 		}

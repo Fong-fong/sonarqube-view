@@ -37,7 +37,7 @@ Usage:
 Environment: SONAR_HOST_URL, SONAR_TOKEN, SONAR_PROJECT_KEY (optional when
 .scannerwork/report-task.txt exists). Run "sona <command> -h" for flags.
 Data goes to stdout, status to stderr. Ctrl+C stops cleanly (exit 130); press it
-again to quit at once.
+again to quit at once. In the TUI, q or Ctrl+C quits.
 `
 
 func main() {
@@ -74,8 +74,7 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	fs.SetOutput(stderr)
 	taskFile := fs.String("task-file", ".scannerwork/report-task.txt", "report-task.txt written by sonar-scanner")
 	wait := fs.Duration("wait", 5*time.Minute, "how long to wait for the server to finish the analysis")
-	var out *string
-	failGate, asJSON := new(bool), new(bool)
+	out, failGate, asJSON := new(string), new(bool), new(bool) // set below only for the commands that take them
 	switch cmd {
 	case "list":
 		asJSON = fs.Bool("json", false, "print JSON Lines instead of tab-separated values")
@@ -100,49 +99,28 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	c := sonar.New(host, token)
 	project := getenv("SONAR_PROJECT_KEY")
 
+	// load is the one way every command reads SonarQube.
+	load := func(ctx context.Context) (core.Result, error) { return c.Load(ctx, project, *taskFile, *wait) }
+
 	var err error
-	switch cmd {
-	case "tui":
-		st := store.New(func(ctx context.Context) (core.Result, error) {
-			return c.Load(ctx, project, *taskFile, *wait)
-		}, *wait+time.Minute) // a fetch may wait for the analysis, then reads issues and gate
-		err = runTUI(ctx, st, c.Host)
-	case "list":
+	if cmd == "tui" {
+		// a fetch may wait for the analysis, then reads issues and gate
+		err = runTUI(ctx, store.New(load, *wait+time.Minute), c.Host)
+	} else {
 		var r core.Result
-		if r, err = c.Load(ctx, project, *taskFile, *wait); err == nil {
-			b := report.TSV(r)
-			if *asJSON {
-				b, err = report.JSONLines(c.Host, r)
-			}
-			if err == nil {
-				_, err = stdout.Write(b)
-			}
-		}
-	case "export":
-		var r core.Result
-		if r, err = c.Load(ctx, project, *taskFile, *wait); err == nil {
-			md := report.Markdown(c.Host, r)
-			if *out == "-" {
-				_, err = stdout.Write(md)
-			} else {
-				err = writeFileAtomic(*out, md)
-			}
-			if err == nil {
-				fmt.Fprintf(stderr, "%s: %d open issues -> %s\n", r.Project, len(r.Issues), *out)
-			}
-		}
-	case "ci":
-		var r core.Result
-		if r, err = runCI(ctx, c, project, *taskFile, *out, *wait); err == nil {
-			fmt.Fprintf(stderr, "%s: quality gate %s, %d open issues -> %s\n", r.Project, r.Gate.Status, len(r.Issues), *out)
-			if *failGate && r.Gate.Status.Failed() {
-				fmt.Fprintln(stderr, "quality gate failed")
-				return 1
-			}
+		if r, err = load(ctx); err == nil {
+			err = run(cmd, r, c.Host, *out, *asJSON, *failGate, stdout, stderr)
 		}
 	}
+	if errors.Is(err, errGateFailed) {
+		fmt.Fprintln(stderr, "quality gate failed")
+		return 1
+	}
+	if isBrokenPipe(err) {
+		return 0 // the reader (head, grep -m1) has what it wanted
+	}
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) { // only when the signal caused it
 			fmt.Fprintln(stderr, "sona: interrupted")
 			return 130 // 128 + SIGINT, what shells expect from Ctrl+C
 		}
@@ -152,13 +130,46 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	return 0
 }
 
-// runCI loads the project and writes the reports.
-func runCI(ctx context.Context, c *sonar.Client, project, taskFile, outDir string, wait time.Duration) (core.Result, error) {
-	r, err := c.Load(ctx, project, taskFile, wait)
-	if err != nil {
-		return core.Result{}, err
+var errGateFailed = errors.New("quality gate failed")
+
+// run writes a loaded result the way cmd asks: list and export to stdout or a
+// file, ci to a report directory. failGate only applies to ci.
+func run(cmd string, r core.Result, host, out string, asJSON, failGate bool, stdout, stderr io.Writer) error {
+	switch cmd {
+	case "list":
+		if asJSON {
+			b, err := report.JSONLines(host, r)
+			if err != nil {
+				return err
+			}
+			_, err = stdout.Write(b)
+			return err
+		}
+		_, err := stdout.Write(report.TSV(r))
+		return err
+	case "export":
+		md := report.Markdown(host, r)
+		dest := out
+		if out == "-" {
+			dest = "stdout"
+			if _, err := stdout.Write(md); err != nil {
+				return err
+			}
+		} else if err := writeFileAtomic(out, md); err != nil {
+			return err
+		}
+		fmt.Fprintf(stderr, "%s: %d open issues -> %s\n", r.Project, len(r.Issues), dest)
+		return nil
+	default: // ci
+		if err := writeCI(out, host, r); err != nil {
+			return err
+		}
+		fmt.Fprintf(stderr, "%s: quality gate %s, %d open issues -> %s\n", r.Project, r.Gate.Status, len(r.Issues), out)
+		if failGate && r.Gate.Status.Failed() {
+			return errGateFailed
+		}
+		return nil
 	}
-	return r, writeCI(outDir, c.Host, r)
 }
 
 // writeCI puts the rendered reports on disk: gl-code-quality-report.json and index.html.
@@ -178,4 +189,14 @@ func writeCI(outDir, host string, r core.Result) error {
 		return err
 	}
 	return writeFileAtomic(filepath.Join(outDir, "index.html"), page)
+}
+
+// isBrokenPipe reports whether err means stdout's reader has gone.
+func isBrokenPipe(err error) bool {
+	for _, e := range brokenPipeErrs {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
 }
