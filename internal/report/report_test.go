@@ -2,32 +2,28 @@ package report
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"sonarqube-view/internal/sonar"
+	"sonarqube-view/internal/core"
 )
 
-var result = sonar.Result{
+var result = core.Result{
 	Project: "proj",
-	Gate:    sonar.Gate{Status: "ERROR", Conditions: []sonar.Condition{{Status: "ERROR", MetricKey: "new_bugs", Comparator: "GT", ErrorThreshold: "0", ActualValue: "1"}}},
-	Issues: []sonar.Issue{ // already sorted by severity, as sonar.Client.Issues returns them
+	Gate:    core.Gate{Status: "ERROR", Conditions: []core.Condition{{Status: "ERROR", MetricKey: "new_bugs", Comparator: "GT", ErrorThreshold: "0", ActualValue: "1"}}},
+	Issues: []core.Issue{ // already sorted by severity, as the shell hands them over
 		{Key: "A2", Rule: "go:S200", Severity: "BLOCKER", Type: "BUG", Component: "proj:main.go", Message: "file level"},
 		{Key: "A3", Rule: "common:S1", Severity: "MAJOR", Type: "CODE_SMELL", Component: "proj", Message: "project level"},
 		{Key: "A1", Rule: "go:S100", Severity: "MINOR", Type: "CODE_SMELL", Component: "proj:pkg/a.go", Line: 10, Message: "rename <x>"},
 	},
 }
 
-func TestWriteCI(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "out")
-	if err := WriteCI(out, "http://sq", result); err != nil {
+func TestCodeQualityJSON(t *testing.T) {
+	b, err := CodeQualityJSON(result)
+	if err != nil {
 		t.Fatal(err)
 	}
-
 	var cq []CQIssue
-	b, _ := os.ReadFile(filepath.Join(out, "gl-code-quality-report.json"))
 	if err := json.Unmarshal(b, &cq); err != nil {
 		t.Fatal(err)
 	}
@@ -41,27 +37,34 @@ func TestWriteCI(t *testing.T) {
 	if cq[1].Fingerprint != "A1" || cq[1].Location.Path != "pkg/a.go" || cq[1].Location.Lines.Begin != 10 || cq[1].Severity != "minor" {
 		t.Errorf("bad line-level issue: %+v", cq[1])
 	}
+}
 
-	html, _ := os.ReadFile(filepath.Join(out, "index.html"))
+func TestCodeQualityJSONEmptyIsArray(t *testing.T) {
+	b, _ := CodeQualityJSON(core.Result{Project: "proj"})
+	if string(b) != "[]" {
+		t.Errorf("GitLab needs [] for no issues, got %s", b)
+	}
+}
+
+func TestHTML(t *testing.T) {
+	b, err := HTML("http://sq", result)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{"ERROR", "new_bugs", "project level", "(project)", "rename &lt;x&gt;", "pkg/a.go:10", "http://sq/project/issues?id=proj&open=A1"} {
-		if !strings.Contains(string(html), want) {
-			t.Errorf("index.html missing %q", want)
+		if !strings.Contains(string(b), want) {
+			t.Errorf("HTML missing %q", want)
 		}
 	}
 }
 
-func TestWriteMarkdown(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "issues.md")
-	r := sonar.Result{Project: "proj", Gate: sonar.Gate{Status: "OK"}, Issues: []sonar.Issue{
+func TestMarkdown(t *testing.T) {
+	r := core.Result{Project: "proj", Gate: core.Gate{Status: "OK"}, Issues: []core.Issue{
 		{Key: "K1", Rule: "go:S1", Severity: "MAJOR", Type: "BUG", Component: "proj:b.go", Line: 9, Message: "second file"},
 		{Key: "K2", Rule: "go:S2", Severity: "BLOCKER", Type: "BUG", Component: "proj:a.go", Line: 30, Message: "a late"},
 		{Key: "K3", Rule: "go:S3", Severity: "MINOR", Type: "CODE_SMELL", Component: "proj:a.go", Line: 3, Message: "a early"},
 	}}
-	if err := WriteMarkdown(path, "http://sq", r); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(path)
-	s := string(b)
+	s := string(Markdown("http://sq", r))
 	last := -1
 	for _, w := range []string{"## a.go", "a.go:3", "a.go:30", "## b.go", "b.go:9"} {
 		i := strings.Index(s, w)
@@ -70,7 +73,7 @@ func TestWriteMarkdown(t *testing.T) {
 		}
 		last = i
 	}
-	if !strings.Contains(s, "http://sq/project/issues?id=proj&open=K2") {
-		t.Errorf("missing issue link:\n%s", s)
+	if !strings.Contains(s, "- [ ] `a.go:30` **BLOCKER BUG** a late — rule `go:S2` — http://sq/project/issues?id=proj&open=K2\n") {
+		t.Errorf("unexpected checklist line in:\n%s", s)
 	}
 }

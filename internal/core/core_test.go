@@ -1,0 +1,125 @@
+package core
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestLocation(t *testing.T) {
+	cases := []struct {
+		is   Issue
+		want string
+	}{
+		{Issue{Component: "proj:a/b.go", Line: 9}, "a/b.go:9"},
+		{Issue{Component: "proj:a/b.go"}, "a/b.go"},
+		{Issue{Component: "proj"}, ""},
+		{Issue{Component: "other:a.go", Line: 1}, ""},
+	}
+	for _, c := range cases {
+		if got := c.is.Location("proj"); got != c.want {
+			t.Errorf("%+v: got %q want %q", c.is, got, c.want)
+		}
+	}
+}
+
+func keys(is []Issue) string {
+	var s []string
+	for _, i := range is {
+		s = append(s, i.Key)
+	}
+	return strings.Join(s, ",")
+}
+
+func TestSortBySeverity(t *testing.T) {
+	in := []Issue{
+		{Key: "m1", Severity: "MINOR"}, {Key: "b1", Severity: "BLOCKER"}, {Key: "i1", Severity: "INFO"},
+		{Key: "m2", Severity: "MINOR"}, {Key: "c1", Severity: "CRITICAL"}, {Key: "j1", Severity: "MAJOR"},
+	}
+	got := SortBySeverity(in)
+	if keys(got) != "b1,c1,j1,m1,m2,i1" {
+		t.Errorf("got %s; want BLOCKER..INFO, stable within a severity", keys(got))
+	}
+	if keys(in) != "m1,b1,i1,m2,c1,j1" {
+		t.Errorf("input was mutated: %s", keys(in))
+	}
+}
+
+func TestFilterBySeverity(t *testing.T) {
+	in := []Issue{{Key: "b1", Severity: "BLOCKER"}, {Key: "m1", Severity: "MINOR"}, {Key: "b2", Severity: "BLOCKER"}}
+	cases := map[string]string{"ALL": "b1,m1,b2", "BLOCKER": "b1,b2", "MINOR": "m1", "INFO": ""}
+	for sev, want := range cases {
+		if got := keys(FilterBySeverity(in, sev)); got != want {
+			t.Errorf("%s: got %q want %q", sev, got, want)
+		}
+	}
+}
+
+func TestMorePages(t *testing.T) {
+	cases := []struct {
+		name                     string
+		fetched, lastPage, total int
+		want                     bool
+	}{
+		{"first of two pages", 500, 500, 700, true},
+		{"got everything", 700, 200, 700, false},
+		{"server returned an empty page", 500, 0, 700, false},
+		{"stop at SonarQube's 10,000 cap", 10000, 500, 25000, false},
+	}
+	for _, c := range cases {
+		if got := MorePages(c.fetched, c.lastPage, c.total); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
+	}
+}
+
+func TestTaskOutcome(t *testing.T) {
+	cases := []struct {
+		status        string
+		done, wantErr bool
+	}{
+		{"SUCCESS", true, false},
+		{"FAILED", true, true},
+		{"CANCELED", true, true},
+		{"PENDING", false, false},
+		{"IN_PROGRESS", false, false},
+	}
+	for _, c := range cases {
+		done, err := TaskOutcome("T1", c.status, "boom")
+		if done != c.done || (err != nil) != c.wantErr {
+			t.Errorf("%s: done=%v err=%v", c.status, done, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "T1") {
+			t.Errorf("%s: error should name the task: %v", c.status, err)
+		}
+	}
+}
+
+func TestParseTaskFile(t *testing.T) {
+	m := ParseTaskFile("projectKey=proj\r\nserverUrl=http://sq\nceTaskUrl=http://sq/api/ce/task?id=T1\nceTaskId=T1\n\njunk\n")
+	if m["projectKey"] != "proj" || m["ceTaskId"] != "T1" || m["ceTaskUrl"] != "http://sq/api/ce/task?id=T1" {
+		t.Errorf("got %v", m)
+	}
+}
+
+func TestResolveTask(t *testing.T) {
+	task := map[string]string{"projectKey": "fromfile", "ceTaskId": "T1"}
+	cases := []struct {
+		name, explicit       string
+		task                 map[string]string
+		project, id, errText string
+	}{
+		{"env wins over the task file", "fromenv", task, "fromenv", "T1", ""},
+		{"falls back to the task file", "", task, "fromfile", "T1", ""},
+		{"no task file: no wait", "fromenv", map[string]string{}, "fromenv", "", ""},
+		{"no project anywhere", "", map[string]string{}, "", "", "SONAR_PROJECT_KEY"},
+	}
+	for _, c := range cases {
+		p, id, err := ResolveTask(c.explicit, c.task, ".scannerwork/report-task.txt")
+		if p != c.project || id != c.id {
+			t.Errorf("%s: got %q %q", c.name, p, id)
+		}
+		if (c.errText == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.errText)) {
+			t.Errorf("%s: err %v", c.name, err)
+		}
+	}
+}

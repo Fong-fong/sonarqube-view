@@ -88,19 +88,3 @@ func TestWaitTaskStopsOnCancel(t *testing.T) {
 		t.Fatal("WaitTask ignored cancellation")
 	}
 }
-
-func TestLocation(t *testing.T) {
-	cases := []struct {
-		is   Issue
-		want string
-	}{
-		{Issue{Component: "proj:a/b.go", Line: 9}, "a/b.go:9"},
-		{Issue{Component: "proj:a/b.go"}, "a/b.go"},
-		{Issue{Component: "proj"}, ""},
-	}
-	for _, c := range cases {
-		if got := c.is.Location("proj"); got != c.want {
-			t.Errorf("%+v: got %q want %q", c.is, got, c.want)
-		}
-	}
-}

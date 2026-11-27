@@ -1,9 +1,8 @@
-// Package sonar reads open issues and the quality gate from a SonarQube
-// Community server through its Web API.
+// Package sonar is the HTTP shell around SonarQube's Web API. It only moves
+// bytes; every decision (paging, task status, project key) lives in core.
 package sonar
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,52 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"sonarqube-view/internal/core"
 )
-
-type Issue struct {
-	Key       string `json:"key"`
-	Rule      string `json:"rule"`
-	Severity  string `json:"severity"`
-	Type      string `json:"type"`
-	Component string `json:"component"`
-	Line      int    `json:"line"`
-	Message   string `json:"message"`
-}
-
-// Location is "path:line", "path" for file-level issues, "" for project-level ones.
-func (is Issue) Location(project string) string {
-	p := FilePath(project, is.Component)
-	if p == "" || is.Line <= 0 {
-		return p
-	}
-	return p + ":" + strconv.Itoa(is.Line)
-}
-
-type Condition struct {
-	Status         string `json:"status"`
-	MetricKey      string `json:"metricKey"`
-	Comparator     string `json:"comparator"`
-	ErrorThreshold string `json:"errorThreshold"`
-	ActualValue    string `json:"actualValue"`
-}
-
-type Gate struct {
-	Status     string      `json:"status"` // OK, ERROR or NONE
-	Conditions []Condition `json:"conditions"`
-}
-
-// Result is one consistent read of a project: its open issues and gate.
-type Result struct {
-	Project string
-	Issues  []Issue // sorted BLOCKER first
-	Gate    Gate
-}
-
-var severityRank = map[string]int{"BLOCKER": 0, "CRITICAL": 1, "MAJOR": 2, "MINOR": 3, "INFO": 4}
 
 type Client struct {
 	Host, Token string
@@ -100,11 +59,8 @@ func (c *Client) WaitTask(ctx context.Context, id string, timeout time.Duration)
 		if err := c.get(ctx, "/api/ce/task", url.Values{"id": {id}}, &r); err != nil {
 			return err
 		}
-		switch r.Task.Status {
-		case "SUCCESS":
-			return nil
-		case "FAILED", "CANCELED":
-			return fmt.Errorf("analysis task %s %s: %s", id, r.Task.Status, r.Task.ErrorMessage)
+		if done, err := core.TaskOutcome(id, r.Task.Status, r.Task.ErrorMessage); done {
+			return err
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("analysis task %s still %s after %s", id, r.Task.Status, timeout)
@@ -118,14 +74,14 @@ func (c *Client) WaitTask(ctx context.Context, id string, timeout time.Duration)
 }
 
 // Issues returns the project's open issues, sorted BLOCKER first.
-func (c *Client) Issues(ctx context.Context, project string) ([]Issue, error) {
-	var all []Issue
+func (c *Client) Issues(ctx context.Context, project string) ([]core.Issue, error) {
+	var all []core.Issue
 	for p := 1; ; p++ {
 		var r struct {
 			Paging struct {
 				Total int `json:"total"`
 			} `json:"paging"`
-			Issues []Issue `json:"issues"`
+			Issues []core.Issue `json:"issues"`
 		}
 		// issueStatuses replaces resolved/resolutions, deprecated since 10.4
 		q := url.Values{"componentKeys": {project}, "issueStatuses": {"OPEN,CONFIRMED"}, "ps": {"500"}, "p": {strconv.Itoa(p)}}
@@ -133,17 +89,15 @@ func (c *Client) Issues(ctx context.Context, project string) ([]Issue, error) {
 			return nil, err
 		}
 		all = append(all, r.Issues...)
-		// shortcut: SonarQube refuses to page past 10,000 issues; split the query by type/severity if a project ever gets there.
-		if len(r.Issues) == 0 || len(all) >= r.Paging.Total || len(all) >= 10000 {
-			sort.SliceStable(all, func(i, j int) bool { return severityRank[all[i].Severity] < severityRank[all[j].Severity] })
-			return all, nil
+		if !core.MorePages(len(all), len(r.Issues), r.Paging.Total) {
+			return core.SortBySeverity(all), nil
 		}
 	}
 }
 
-func (c *Client) Gate(ctx context.Context, project string) (Gate, error) {
+func (c *Client) Gate(ctx context.Context, project string) (core.Gate, error) {
 	var r struct {
-		ProjectStatus Gate `json:"projectStatus"`
+		ProjectStatus core.Gate `json:"projectStatus"`
 	}
 	err := c.get(ctx, "/api/qualitygates/project_status", url.Values{"projectKey": {project}}, &r)
 	return r.ProjectStatus, err
@@ -151,52 +105,24 @@ func (c *Client) Gate(ctx context.Context, project string) (Gate, error) {
 
 // Load waits for the scanner's analysis (if taskFile exists) and reads issues and gate.
 // project may be empty when taskFile names it.
-func (c *Client) Load(ctx context.Context, project, taskFile string, wait time.Duration) (Result, error) {
-	task := ReadTaskFile(taskFile)
-	if project == "" {
-		project = task["projectKey"]
+func (c *Client) Load(ctx context.Context, project, taskFile string, wait time.Duration) (core.Result, error) {
+	content, _ := os.ReadFile(taskFile) // a missing file just means "no scan to wait for"
+	project, taskID, err := core.ResolveTask(project, core.ParseTaskFile(string(content)), taskFile)
+	if err != nil {
+		return core.Result{}, err
 	}
-	if project == "" {
-		return Result{}, fmt.Errorf("set SONAR_PROJECT_KEY or run after sonar-scanner so %s exists", taskFile)
-	}
-	if id := task["ceTaskId"]; id != "" {
-		if err := c.WaitTask(ctx, id, wait); err != nil {
-			return Result{}, err
+	if taskID != "" {
+		if err := c.WaitTask(ctx, taskID, wait); err != nil {
+			return core.Result{}, err
 		}
 	}
 	issues, err := c.Issues(ctx, project)
 	if err != nil {
-		return Result{}, err
+		return core.Result{}, err
 	}
 	gate, err := c.Gate(ctx, project)
 	if err != nil {
-		return Result{}, err
+		return core.Result{}, err
 	}
-	return Result{Project: project, Issues: issues, Gate: gate}, nil
-}
-
-// ReadTaskFile parses the key=value file sonar-scanner leaves in .scannerwork.
-func ReadTaskFile(path string) map[string]string {
-	m := map[string]string{}
-	f, err := os.Open(path)
-	if err != nil {
-		return m
-	}
-	defer f.Close()
-	s := bufio.NewScanner(f)
-	for s.Scan() {
-		if k, v, ok := strings.Cut(s.Text(), "="); ok {
-			m[k] = v
-		}
-	}
-	return m
-}
-
-// FilePath turns "projectKey:src/a.go" into "src/a.go"; "" for project-level issues.
-func FilePath(project, component string) string {
-	p, ok := strings.CutPrefix(component, project+":")
-	if !ok {
-		return ""
-	}
-	return p
+	return core.Result{Project: project, Issues: issues, Gate: gate}, nil
 }

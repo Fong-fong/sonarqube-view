@@ -10,8 +10,10 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"time"
 
+	"sonarqube-view/internal/core"
 	"sonarqube-view/internal/report"
 	"sonarqube-view/internal/sonar"
 )
@@ -37,11 +39,30 @@ func run(ctx context.Context, c *sonar.Client, project, taskFile, outDir string,
 	if err != nil {
 		return "", err
 	}
-	if err := report.WriteCI(outDir, c.Host, r); err != nil {
+	if err := writeCI(outDir, c.Host, r); err != nil {
 		return "", err
 	}
 	fmt.Printf("%s: quality gate %s, %d open issues -> %s\n", r.Project, r.Gate.Status, len(r.Issues), outDir)
 	return r.Gate.Status, nil
+}
+
+// writeCI puts the rendered reports on disk: gl-code-quality-report.json and index.html.
+func writeCI(outDir, host string, r core.Result) error {
+	cq, err := report.CodeQualityJSON(r)
+	if err != nil {
+		return err
+	}
+	page, err := report.HTML(host, r)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "gl-code-quality-report.json"), cq, 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(outDir, "index.html"), page, 0o644)
 }
 
 func main() {
@@ -95,7 +116,7 @@ func main() {
 	case "export":
 		r, err := c.Load(ctx, project, *taskFile, *wait)
 		if err == nil {
-			err = report.WriteMarkdown(*out, c.Host, r)
+			err = os.WriteFile(*out, report.Markdown(c.Host, r), 0o644)
 		}
 		if err != nil {
 			log.Fatal(err)

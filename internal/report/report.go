@@ -1,18 +1,18 @@
-// Package report turns a sonar.Result into files: GitLab Code Quality JSON,
-// a static HTML page and a Markdown checklist for AI agents.
+// Package report renders a core.Result as bytes: GitLab Code Quality JSON,
+// a static HTML page and a Markdown checklist for AI agents. Pure: the shell
+// decides where the bytes go.
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"net/url"
-	"os"
-	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
-	"sonarqube-view/internal/sonar"
+	"sonarqube-view/internal/core"
 )
 
 // CQIssue is one entry of GitLab's Code Quality report format.
@@ -29,10 +29,10 @@ type CQIssue struct {
 	} `json:"location"`
 }
 
-func CodeQuality(project string, issues []sonar.Issue) []CQIssue {
+func codeQuality(project string, issues []core.Issue) []CQIssue {
 	out := []CQIssue{}
 	for _, is := range issues {
-		path := sonar.FilePath(project, is.Component)
+		path := core.FilePath(project, is.Component)
 		if path == "" {
 			continue // GitLab needs a file path; these still show in the HTML report
 		}
@@ -46,6 +46,11 @@ func CodeQuality(project string, issues []sonar.Issue) []CQIssue {
 		out = append(out, cq)
 	}
 	return out
+}
+
+// CodeQualityJSON is gl-code-quality-report.json.
+func CodeQualityJSON(r core.Result) ([]byte, error) {
+	return json.MarshalIndent(codeQuality(r.Project, r.Issues), "", "  ")
 }
 
 var page = template.Must(template.New("page").Parse(`<!doctype html>
@@ -69,58 +74,41 @@ th{background:#f6f8fa}.OK{color:#1a7f37}.ERROR{color:#cf222e}code{font-size:12px
 
 type pageData struct {
 	Host string
-	sonar.Result
+	core.Result
 }
 
-func (d pageData) Loc(is sonar.Issue) string { return Loc(d.Project, is) }
+func (d pageData) Loc(is core.Issue) string { return Loc(d.Project, is) }
 
 // Loc is Issue.Location with "(project)" for project-level issues, for tables.
-func Loc(project string, is sonar.Issue) string {
+func Loc(project string, is core.Issue) string {
 	if l := is.Location(project); l != "" {
 		return l
 	}
 	return "(project)"
 }
 
-// WriteCI writes gl-code-quality-report.json and index.html into outDir.
-func WriteCI(outDir, host string, r sonar.Result) error {
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(CodeQuality(r.Project, r.Issues), "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(outDir, "gl-code-quality-report.json"), b, 0o644); err != nil {
-		return err
-	}
-	f, err := os.Create(filepath.Join(outDir, "index.html"))
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if err := page.Execute(f, pageData{host, r}); err != nil {
-		return err
-	}
-	return f.Close()
+// HTML is the static index.html report.
+func HTML(host string, r core.Result) ([]byte, error) {
+	var b bytes.Buffer
+	err := page.Execute(&b, pageData{host, r})
+	return b.Bytes(), err
 }
 
-// WriteMarkdown writes issues as a per-file checklist an AI agent can work through.
-func WriteMarkdown(path, host string, r sonar.Result) error {
-	sorted := append([]sonar.Issue(nil), r.Issues...)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		pi, pj := sonar.FilePath(r.Project, sorted[i].Component), sonar.FilePath(r.Project, sorted[j].Component)
-		if pi != pj {
-			return pi < pj
+// Markdown is a per-file checklist an AI agent can work through.
+func Markdown(host string, r core.Result) []byte {
+	sorted := slices.Clone(r.Issues)
+	slices.SortStableFunc(sorted, func(a, b core.Issue) int {
+		if c := strings.Compare(core.FilePath(r.Project, a.Component), core.FilePath(r.Project, b.Component)); c != 0 {
+			return c
 		}
-		return sorted[i].Line < sorted[j].Line
+		return a.Line - b.Line
 	})
 	var b strings.Builder
 	fmt.Fprintf(&b, "# SonarQube issues: %s\n\nQuality gate: %s. %d open issues, grouped by file (paths are relative to the repo root).\n"+
 		"Fix each issue in the code, then tick its box. Rule docs: %s/coding_rules?open=<rule>\n", r.Project, r.Gate.Status, len(sorted), host)
 	cur := "\x00"
 	for _, is := range sorted {
-		p := sonar.FilePath(r.Project, is.Component)
+		p := core.FilePath(r.Project, is.Component)
 		if p != cur {
 			cur = p
 			title := p
@@ -132,5 +120,5 @@ func WriteMarkdown(path, host string, r sonar.Result) error {
 		fmt.Fprintf(&b, "- [ ] `%s` **%s %s** %s — rule `%s` — %s/project/issues?id=%s&open=%s\n",
 			is.Location(r.Project), is.Severity, is.Type, is.Message, is.Rule, host, url.QueryEscape(r.Project), is.Key)
 	}
-	return os.WriteFile(path, []byte(b.String()), 0o644)
+	return []byte(b.String())
 }

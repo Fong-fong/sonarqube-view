@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"sonarqube-view/internal/core"
 	"sonarqube-view/internal/report"
 	"sonarqube-view/internal/sonar"
 )
@@ -27,9 +29,15 @@ var (
 
 type loadedMsg struct {
 	project string
-	issues  []sonar.Issue
-	gate    sonar.Gate
+	issues  []core.Issue
+	gate    core.Gate
+	at      time.Time
 	err     error
+}
+
+type exportedMsg struct {
+	n   int
+	err error
 }
 
 type model struct {
@@ -40,9 +48,9 @@ type model struct {
 
 	loading bool
 	err     error
-	gate    sonar.Gate
-	issues  []sonar.Issue
-	shown   []sonar.Issue
+	gate    core.Gate
+	issues  []core.Issue
+	shown   []core.Issue
 	filter  int
 	status  string
 	width   int
@@ -65,19 +73,21 @@ func runTUI(ctx context.Context, c *sonar.Client, project, taskFile string, wait
 func (m model) load() tea.Cmd {
 	return func() tea.Msg {
 		r, err := m.c.Load(m.ctx, m.project, m.taskFile, m.wait)
-		return loadedMsg{r.Project, r.Issues, r.Gate, err}
+		return loadedMsg{r.Project, r.Issues, r.Gate, time.Now(), err}
+	}
+}
+
+// export is the shell side of the "e" key: it writes the checklist to disk.
+func export(host string, r core.Result) tea.Cmd {
+	return func() tea.Msg {
+		return exportedMsg{len(r.Issues), os.WriteFile(exportFile, report.Markdown(host, r), 0o644)}
 	}
 }
 
 func (m model) Init() tea.Cmd { return m.load() }
 
 func (m *model) refresh() {
-	m.shown = m.shown[:0]
-	for _, is := range m.issues {
-		if m.filter == 0 || is.Severity == filters[m.filter] {
-			m.shown = append(m.shown, is)
-		}
-	}
+	m.shown = core.FilterBySeverity(m.issues, filters[m.filter])
 	msgW := max(m.width-9-13-40-10, 20)
 	m.tbl.SetColumns([]table.Column{{Title: "Severity", Width: 9}, {Title: "Type", Width: 13}, {Title: "Location", Width: 40}, {Title: "Message", Width: msgW}})
 	rows := make([]table.Row, len(m.shown))
@@ -100,9 +110,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading, m.err = false, msg.err
 		if msg.err == nil {
 			m.project, m.issues, m.gate = msg.project, msg.issues, msg.gate
-			m.status = "loaded " + time.Now().Format("15:04:05")
+			m.status = "loaded " + msg.at.Format("15:04:05")
 		}
 		m.refresh()
+		return m, nil
+	case exportedMsg:
+		if msg.err != nil {
+			m.status = "export failed: " + msg.err.Error()
+		} else {
+			m.status = "exported " + strconv.Itoa(msg.n) + " issues to " + exportFile
+		}
 		return m, nil
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -116,12 +133,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.loading = true
 			return m, m.load()
 		case "e":
-			if err := report.WriteMarkdown(exportFile, m.c.Host, sonar.Result{Project: m.project, Issues: m.shown, Gate: m.gate}); err != nil {
-				m.status = "export failed: " + err.Error()
-			} else {
-				m.status = "exported " + strconv.Itoa(len(m.shown)) + " issues to " + exportFile
-			}
-			return m, nil
+			return m, export(m.c.Host, core.Result{Project: m.project, Issues: m.shown, Gate: m.gate})
 		}
 	}
 	var cmd tea.Cmd
