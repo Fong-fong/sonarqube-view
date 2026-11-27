@@ -5,11 +5,28 @@
 | คำสั่ง | ได้อะไร |
 |---|---|
 | `sona tui` | ตาราง issues ใน terminal: `↑/↓` เลื่อน, `s` กรอง severity, `e` export, `r` reload, `q` ออก |
-| `sona export [-o sonar-issues.md]` | checklist Markdown จัดกลุ่มตามไฟล์ (`path:line`, severity, rule, ลิงก์) ให้ AI แก้ |
+| `sona list [-json]` | issue ละบรรทัด คั่นด้วย tab: severity, type, `path:line`, rule, message (ไม่มี header) หรือ JSON Lines สำหรับ `jq` |
+| `sona export [-o sonar-issues.md]` | checklist Markdown จัดกลุ่มตามไฟล์ (`path:line`, severity, rule, ลิงก์) ให้ AI แก้ ใช้ `-o -` เพื่อเขียนออก stdout |
 | `sona ci [-out sonar-report] [-fail-on-gate=false]` | `gl-code-quality-report.json` + `index.html` และ exit 1 ถ้า gate เป็น `ERROR` |
 | `sona version` | เวอร์ชันของ binary |
 
 ทุกคำสั่งรับ `-task-file` (ค่าเริ่มต้น `.scannerwork/report-task.txt`) และ `-wait` (ค่าเริ่มต้น `5m`) ดู flag ทั้งหมดด้วย `sona <command> -h`
+
+## ใช้กับ pipe
+
+ข้อมูลออก stdout ส่วนข้อความสถานะและ error ออก stderr จึงต่อกับคำสั่ง unix ได้ตรง ๆ:
+
+```bash
+sona list | grep BLOCKER | wc -l                 # นับ BLOCKER
+sona list | cut -f1 | sort | uniq -c             # นับตาม severity
+sona list | awk -F'\t' '$3 ~ /^internal\//'      # เฉพาะไฟล์ใต้ internal/
+sona list -json | jq -r 'select(.severity=="BLOCKER") | .url'
+sona export -o - | less
+```
+
+Ctrl+C (หรือ SIGTERM) จะยกเลิก request ที่ค้างอยู่ แล้วจบด้วย exit code 130 ไฟล์ report เขียนแบบ temp แล้ว rename จึงไม่มีไฟล์ที่เขียนค้างครึ่งทาง ถ้ากด Ctrl+C ครั้งที่สอง โปรแกรมจะหยุดทันที
+
+Exit code: `0` สำเร็จ, `1` error หรือ gate ไม่ผ่าน (`sona ci`), `2` ใช้คำสั่งหรือ flag ผิด, `130` ถูกยกเลิก
 
 ## ติดตั้ง
 

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"strconv"
 
 	"charm.land/bubbles/v2/table"
@@ -74,7 +73,7 @@ func refreshCmd(ctx context.Context, st *store.Store) tea.Cmd {
 // export is the shell side of the "e" key: it writes the checklist to disk.
 func export(host string, r core.Result) tea.Cmd {
 	return func() tea.Msg {
-		return exportedMsg{len(r.Issues), os.WriteFile(exportFile, report.Markdown(host, r), 0o644)}
+		return exportedMsg{len(r.Issues), writeFileAtomic(exportFile, report.Markdown(host, r))}
 	}
 }
 

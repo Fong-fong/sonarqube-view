@@ -1,1 +1,2 @@
 *.golden -text
+*.tmpl text eol=lf

@@ -34,11 +34,11 @@ func TestRunCI(t *testing.T) {
 	os.WriteFile(taskFile, []byte("projectKey=proj\nceTaskId=T1\n"), 0o644)
 	out := filepath.Join(dir, "out")
 
-	gate, err := runCI(context.Background(), sonar.New(srv.URL, "tok"), "", taskFile, out, time.Second)
+	r, err := runCI(context.Background(), sonar.New(srv.URL, "tok"), "", taskFile, out, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gate != "ERROR" {
+	if gate := r.Gate.Status; gate != "ERROR" {
 		t.Fatalf("gate = %q", gate)
 	}
 	b, err := os.ReadFile(filepath.Join(out, "gl-code-quality-report.json"))

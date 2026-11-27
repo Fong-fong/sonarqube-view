@@ -5,6 +5,7 @@ package report
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -52,24 +53,10 @@ func CodeQualityJSON(r core.Result) ([]byte, error) {
 	return json.MarshalIndent(codeQuality(r.Project, r.Issues), "", "  ")
 }
 
-var page = template.Must(template.New("page").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>SonarQube · {{.Project}}</title>
-<style>
-body{font:14px system-ui,sans-serif;margin:2rem;color:#1f2328}
-table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.35rem .6rem;border-bottom:1px solid #d0d7de;vertical-align:top}
-th{background:#f6f8fa}.OK{color:#1a7f37}.ERROR{color:#cf222e}code{font-size:12px}
-.BLOCKER,.CRITICAL{color:#cf222e;font-weight:600}.MAJOR{color:#bc4c00}.MINOR{color:#9a6700}.INFO{color:#57606a}
-</style></head><body>
-<h1>{{.Project}}</h1>
-<p>Quality gate: <strong class="{{.Gate.Status}}">{{.Gate.Status}}</strong> · {{len .Issues}} open issues · <a href="{{.Host}}/dashboard?id={{.Project}}">open in SonarQube</a></p>
-{{if .Gate.Conditions}}<table><tr><th>Status</th><th>Metric</th><th>Actual</th><th>Threshold</th></tr>
-{{range .Gate.Conditions}}<tr><td class="{{.Status}}">{{.Status}}</td><td>{{.MetricKey}}</td><td>{{.ActualValue}}</td><td>{{.Comparator}} {{.ErrorThreshold}}</td></tr>{{end}}
-</table>{{end}}
-<h2>Issues</h2>
-<table><tr><th>Severity</th><th>Type</th><th>Location</th><th>Message</th><th>Rule</th></tr>
-{{range .Issues}}<tr><td class="{{.Severity}}">{{.Severity}}</td><td>{{.Type}}</td><td><code>{{$.Loc .}}</code></td>
-<td><a href="{{$.Host}}/project/issues?id={{$.Project}}&open={{.Key}}">{{.Message}}</a></td><td><code>{{.Rule}}</code></td></tr>{{end}}
-</table></body></html>`))
+//go:embed index.html.tmpl
+var pageTmpl string
+
+var page = template.Must(template.New("page").Parse(pageTmpl))
 
 type pageData struct {
 	Host string
