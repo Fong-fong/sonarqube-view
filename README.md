@@ -68,7 +68,12 @@ path ในไฟล์อ้างจาก root ของ project SonarQube (�
 
 ## GitLab CI
 
-ดู [examples/gitlab-ci.yml](examples/gitlab-ci.yml) GitLab Free แสดง Code Quality ใน MR widget ส่วน inline annotation ใน diff ต้องใช้ tier ที่สูงกว่า
+**CI ของ repo นี้** ([.gitlab-ci.yml](.gitlab-ci.yml), image `golang:1.27`) รันใน MR, default branch และ tag:
+- `test`: `go vet` และ `go test -race`
+- `check-generated`: `make tailwind check-generated` ซึ่ง `*_templ.go` และ `app.css` ที่ commit ต้องตรงกับที่ build ใหม่
+- `release` (เฉพาะ tag): `make release` แล้วเก็บ `dist/` เป็น artifact
+
+**ใช้ sona ในโปรเจกต์อื่น:** ดู [examples/gitlab-ci.yml](examples/gitlab-ci.yml) GitLab Free แสดง Code Quality ใน MR widget ส่วน inline annotation ใน diff ต้องใช้ tier ที่สูงกว่า
 
 ## พัฒนา (Makefile ใช้เฉพาะตอน dev)
 

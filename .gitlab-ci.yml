@@ -1,0 +1,55 @@
+# CI for sona itself. (examples/gitlab-ci.yml is for projects that *use* sona.)
+#
+# golang:1.27 is Debian-based: it has gcc for -race, make, git, curl and
+# sha256sum. On an Alpine runner image, `make tailwind` picks the musl build.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+default:
+  image: golang:1.27
+
+variables:
+  GOPATH: $CI_PROJECT_DIR/.go
+  GOFLAGS: -mod=readonly
+
+.go-cache: &go-cache
+  key:
+    files: [go.sum]
+  paths: [.go/pkg/mod/]
+
+stages: [test, release]
+
+test:
+  stage: test
+  cache: *go-cache
+  script:
+    - go vet ./...
+    - go test -race ./...
+
+# The committed *_templ.go and app.css must match what the pinned templ and
+# Tailwind produce from the sources; otherwise someone edited a view and
+# forgot `make generate css`.
+check-generated:
+  stage: test
+  cache:
+    - *go-cache
+    - key: tailwind-4.3.5 # keep in step with TAILWIND_VERSION in the Makefile
+      paths: [bin/tailwindcss]
+  script:
+    - make tailwind check-generated
+
+# Cross-compiled binaries and SHA256SUMS for a tagged release.
+release:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  cache: *go-cache
+  script:
+    - make release VERSION=$CI_COMMIT_TAG
+  artifacts:
+    name: sona-$CI_COMMIT_TAG
+    paths: [dist/]
