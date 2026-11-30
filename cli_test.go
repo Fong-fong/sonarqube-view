@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -239,5 +240,108 @@ func TestCLIWebBadAddr(t *testing.T) {
 	code, _, errOut := runSona(t, context.Background(), sonarEnv(fakeSonarQube(t)), "web", "-addr", "not-an-address")
 	if code != 1 || !strings.Contains(errOut, "not-an-address") {
 		t.Fatalf("code=%d stderr=%q", code, errOut)
+	}
+}
+
+func TestCLIWebRejectsInvalidProjectRegex(t *testing.T) {
+	env := sonarEnv(fakeSonarQube(t))
+	env["SONAR_PROJECT_INCLUDE"] = "["
+	code, _, errOut := runSona(t, t.Context(), env, "web", "-addr", "not-an-address")
+	if code != 2 || !strings.Contains(errOut, "invalid SONAR_PROJECT_INCLUDE") {
+		t.Fatalf("code=%d stderr=%q", code, errOut)
+	}
+}
+
+func TestCLIWebDiscoversAndSwitchesProjects(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/api/components/search":
+			if token, _, _ := r.BasicAuth(); token != "tok" || q.Get("qualifiers") != "TRK" {
+				t.Errorf("expected authenticated project discovery")
+			}
+			if q.Get("p") == "1" {
+				fmt.Fprint(w, `{"paging":{"total":3},"components":[{"key":"alpha","name":"Alpha project"},{"key":"other","name":"Other project"}]}`)
+			} else {
+				fmt.Fprint(w, `{"paging":{"total":3},"components":[{"key":"beta","name":"Beta project"}]}`)
+			}
+		case "/api/issues/search":
+			key := q.Get("componentKeys")
+			if key != "alpha" && key != "beta" {
+				t.Errorf("unexpected upstream project %q", key)
+			}
+			fmt.Fprintf(w, `{"paging":{"total":1},"issues":[{"key":"shared","component":"%s:a.go","rule":"go:S1","message":"%s finding"}]}`, key, key)
+		case "/api/qualitygates/project_status":
+			fmt.Fprint(w, `{"projectStatus":{"status":"OK"}}`)
+		case "/api/rules/show":
+			fmt.Fprint(w, `{"rule":{"name":"Example rule"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	pr, pw := io.Pipe()
+	done := make(chan int, 1)
+	taskFile := t.TempDir() + "/missing.txt"
+	go func() {
+		env := map[string]string{
+			"SONAR_HOST_URL": upstream.URL, "SONAR_TOKEN": "tok",
+			"SONAR_PROJECT_KEY": "other", "SONAR_PROJECT_INCLUDE": "^(alpha|beta)$",
+		}
+		done <- cli(ctx, []string{"web", "-addr", "127.0.0.1:0", "-task-file", taskFile, "-every", "0"}, func(k string) string { return env[k] }, io.Discard, pw)
+		pw.Close()
+	}()
+	defer func() {
+		cancel()
+		pr.Close()
+		<-done
+	}()
+	line, err := bufio.NewReader(pr).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := strings.TrimSpace(strings.TrimPrefix(line, "sona web: "))
+	client := &http.Client{Timeout: 3 * time.Second}
+	request := func(method, target string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, base+target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(body)
+	}
+	status, body := request("GET", "/")
+	for _, want := range []string{"Alpha project", "Beta project", "alpha finding", `name="project"`} {
+		if status != 200 || !strings.Contains(body, want) {
+			t.Errorf("initial dashboard: status %d, missing %q", status, want)
+		}
+	}
+	if strings.Contains(body, "Other project") {
+		t.Error("project picker includes a project that does not match the regex")
+	}
+	for _, target := range []string{"/issues?project=beta", "/issues/shared/detail?project=beta", "/refresh?project=beta"} {
+		method := "GET"
+		if strings.HasPrefix(target, "/refresh") {
+			method = "POST"
+		}
+		status, body := request(method, target)
+		if status != 200 || !strings.Contains(body, "beta finding") || strings.Contains(body, "alpha finding") {
+			t.Errorf("%s: status %d, expected only beta's issue", target, status)
+		}
+	}
+	for _, key := range []string{"other", "unknown"} {
+		if status, _ := request("GET", "/issues?project="+key); status != 404 {
+			t.Errorf("project %q: status %d, want 404", key, status)
+		}
 	}
 }

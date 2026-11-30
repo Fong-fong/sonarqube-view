@@ -28,13 +28,25 @@ type detailView struct {
 	Source      []string
 }
 
-func detailURL(key string) string {
-	return "/issues/" + url.PathEscape(key) + "/detail"
+func detailURL(key, project string) string {
+	path := "/issues/" + url.PathEscape(key) + "/detail"
+	if project != "" {
+		path += "?" + url.Values{"project": {project}}.Encode()
+	}
+	return path
 }
 
 func (s *Server) issueDetail(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	result := s.st.Get().Result
+	st, _, ok := s.selectProject(w, r)
+	if !ok {
+		return
+	}
+	if st == nil {
+		refuse(w, r, http.StatusNotFound, "No project is available.")
+		return
+	}
+	result := st.Get().Result
 	index := slices.IndexFunc(result.Issues, func(issue core.Issue) bool { return issue.Key == r.PathValue("key") })
 	if index < 0 {
 		refuse(w, r, http.StatusNotFound, "This issue is no longer in the dashboard.")

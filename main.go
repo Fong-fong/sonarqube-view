@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -38,7 +39,8 @@ Usage:
   sona version
 
 Environment: SONAR_HOST_URL, SONAR_TOKEN, SONAR_PROJECT_KEY (optional when
-.scannerwork/report-task.txt exists). Run "sona <command> -h" for flags.
+.scannerwork/report-task.txt exists). For web, SONAR_PROJECT_INCLUDE optionally
+filters discovered project keys by regex. Run "sona <command> -h" for flags.
 Data goes to stdout, status to stderr. Ctrl+C stops list/export/ci cleanly
 (exit 130; press it again to quit at once) and shuts sona web down (exit 0).
 In the TUI, q or Ctrl+C quits.
@@ -117,7 +119,12 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case "tui":
 		err = runTUI(ctx, newStore(), c.Host)
 	case "web":
-		err = serveWeb(ctx, newStore(), c, *addr, *every, stderr)
+		include, compileErr := regexp.Compile(getenv("SONAR_PROJECT_INCLUDE"))
+		if compileErr != nil {
+			fmt.Fprintln(stderr, "sona: invalid SONAR_PROJECT_INCLUDE:", compileErr)
+			return 2
+		}
+		err = serveWeb(ctx, c, *addr, project, *taskFile, include, *wait, *every, stderr)
 	default:
 		var r core.Result
 		if r, err = load(ctx); err == nil {
@@ -214,7 +221,7 @@ func isBrokenPipe(err error) bool {
 }
 
 // serveWeb runs `sona web` until ctx ends (Ctrl+C), then shuts down cleanly.
-func serveWeb(ctx context.Context, st *store.Store, client *sonar.Client, addr string, every time.Duration, stderr io.Writer) error {
+func serveWeb(ctx context.Context, client *sonar.Client, addr, project, taskFile string, include *regexp.Regexp, wait, every time.Duration, stderr io.Writer) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -227,7 +234,5 @@ func serveWeb(ctx context.Context, st *store.Store, client *sonar.Client, addr s
 	if !web.IsLoopbackAddr(addr) {
 		fmt.Fprintf(stderr, "sona web: warning: listening on %s; anyone who can reach it can read your issues and source snippets (open it by IP address or the host in -addr)\n", addr)
 	}
-	go st.Refresh(ctx) // warm the cache so the first page is quick
-	go st.RefreshEvery(ctx, every)
-	return web.Serve(ctx, ln, web.New(st, client, addr).Handler())
+	return web.Serve(ctx, ln, web.NewDashboard(ctx, client, addr, project, taskFile, include, wait, every).Handler())
 }

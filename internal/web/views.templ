@@ -8,7 +8,7 @@ import (
 
 // page is the whole document: what a first visit, a reload or a pushed URL gets.
 templ page(v view) {
-	<!doctype html>
+	<!DOCTYPE html>
 	<html lang="en">
 		<head>
 			<meta charset="utf-8"/>
@@ -23,29 +23,54 @@ templ page(v view) {
 		</head>
 		<body x-data="issueDrawer" class="mx-auto max-w-7xl p-6 font-sans text-sm text-slate-900">
 			<h1 class="mb-4 text-2xl font-bold">{ v.title() }</h1>
-			<form id="filters" class="mb-4 flex flex-wrap items-end gap-4" action="/issues" method="get" hx-get="/issues" hx-target="#results" hx-push-url="true" hx-sync="this:replace" hx-trigger="change, input changed delay:300ms from:#q, submit">
-				<label class="flex flex-col gap-1 font-semibold">
-					Severity
-					<select name="severity" class="rounded border border-slate-300 px-2 py-1 font-normal">
-						<option value="" selected?={ v.Filter.Severity == "" }>All</option>
-						for _, s := range core.Severities {
-							<option value={ string(s) } selected?={ v.Filter.Severity == s }>{ string(s) }</option>
-						}
-					</select>
-				</label>
-				<label class="flex flex-col gap-1 font-semibold">
-					Search
-					<input id="q" type="search" class="rounded border border-slate-300 px-2 py-1 font-normal" name="q" value={ v.Filter.Query } placeholder="message, rule or file"/>
-				</label>
-				<button type="button" class="rounded border border-slate-300 bg-slate-50 px-3 py-1 hover:bg-slate-100" hx-post="/refresh" hx-target="#results" hx-include="#filters">Reload from SonarQube</button>
-			</form>
-			@summary(v, false)
-			<main id="results" hx-get="/issues" hx-include="#filters" hx-trigger="every 30s" hx-sync="#filters:drop" hx-ptag={ v.Tag }>
-				@results(v)
-			</main>
-			@drawer()
+			if v.ProjectMessage != "" {
+				@alert(v.ProjectMessage)
+			}
+			if len(v.ProjectList) > 0 {
+				<form class="mb-4 flex flex-wrap items-end gap-4" action="/issues" method="get" aria-labelledby="project-label">
+					<div class="flex max-w-full flex-col gap-1 font-semibold">
+						<label id="project-label" for="project">Project</label>
+						<select id="project" name="project" class="max-w-full rounded border border-slate-300 px-2 py-1 font-normal">
+							for _, project := range v.ProjectList {
+								<option value={ project.Key } selected?={ project.Key == v.Project }>{ project.Name }</option>
+							}
+						</select>
+					</div>
+					<button type="submit" class="rounded border border-slate-300 bg-slate-50 px-3 py-1 hover:bg-slate-100">Open project</button>
+				</form>
+			}
+			if v.HasProject {
+				@dashboard(v)
+			}
 		</body>
 	</html>
+}
+
+templ dashboard(v view) {
+	<form id="filters" class="mb-4 flex flex-wrap items-end gap-4" action="/issues" method="get" hx-get="/issues" hx-target="#results" hx-push-url="true" hx-sync="this:replace" hx-trigger="change, input changed delay:300ms from:#q, submit">
+		if v.Project != "" {
+			<input type="hidden" name="project" value={ v.Project }/>
+		}
+		<label class="flex flex-col gap-1 font-semibold">
+			Severity
+			<select name="severity" class="rounded border border-slate-300 px-2 py-1 font-normal">
+				<option value="" selected?={ v.Filter.Severity == "" }>All</option>
+				for _, s := range core.Severities {
+					<option value={ string(s) } selected?={ v.Filter.Severity == s }>{ string(s) }</option>
+				}
+			</select>
+		</label>
+		<label class="flex flex-col gap-1 font-semibold">
+			Search
+			<input id="q" type="search" class="rounded border border-slate-300 px-2 py-1 font-normal" name="q" value={ v.Filter.Query } placeholder="message, rule or file"/>
+		</label>
+		<button type="button" class="rounded border border-slate-300 bg-slate-50 px-3 py-1 hover:bg-slate-100" hx-post="/refresh" hx-target="#results" hx-include="#filters">Reload from SonarQube</button>
+	</form>
+	@summary(v, false)
+	<main id="results" hx-get="/issues" hx-include="#filters" hx-trigger="every 30s" hx-sync="#filters:drop" hx-ptag={ v.Tag }>
+		@results(v)
+	</main>
+	@drawer()
 }
 
 // partial answers htmx: the results, plus the summary swapped out of band.
@@ -99,7 +124,7 @@ templ results(v view) {
 						<td class={ tdClass }><a class="text-blue-700 underline" href={ templ.SafeURL(core.IssueURL(v.SonarHost, v.Snap.Result.Project, is.Key)) }>{ is.Message }</a></td>
 						<td class={ tdClass }>
 							<code class="text-xs">{ is.Rule }</code>
-							<button type="button" x-cloak x-on:click="openIssue" data-detail-url={ detailURL(is.Key) } aria-haspopup="dialog" aria-label={ "Details: " + is.Message } class="ml-2 min-h-6 rounded border border-slate-300 px-2 hover:bg-slate-100">Details</button>
+							<button type="button" x-cloak x-on:click="openIssue" data-detail-url={ detailURL(is.Key, v.Project) } aria-haspopup="dialog" aria-label={ "Details: " + is.Message } class="ml-2 min-h-6 rounded border border-slate-300 px-2 hover:bg-slate-100">Details</button>
 						</td>
 					</tr>
 				}
@@ -153,11 +178,13 @@ templ issueDetail(v detailView) {
 	<section class="space-y-2">
 		<h2 id="source-title" class="border-b border-slate-200 pb-1 font-semibold">Source code</h2>
 		if len(v.Source) > 0 {
-			<pre role="region" aria-labelledby="source-title" tabindex="0" class="overflow-x-auto rounded bg-slate-50 p-2 text-xs"><code>
-				for i, line := range v.Source {
-					<span class={ "block", templ.KV("bg-amber-100", v.FirstLine+i == v.Issue.Line) }><span class="mr-3 inline-block w-10 text-right text-slate-600">{ strconv.Itoa(v.FirstLine+i) }</span>{ line }</span>
-				}
-			</code></pre>
+			<pre role="region" aria-labelledby="source-title" tabindex="0" class="overflow-x-auto rounded bg-slate-50 p-2 text-xs">
+				<code>
+					for i, line := range v.Source {
+						<span class={ "block", templ.KV("bg-amber-100", v.FirstLine+i == v.Issue.Line) }><span class="mr-3 inline-block w-10 text-right text-slate-600">{ strconv.Itoa(v.FirstLine+i) }</span>{ line }</span>
+					}
+				</code>
+			</pre>
 		} else if v.FirstLine > 0 {
 			<p class="text-slate-600">Source code unavailable.</p>
 		} else {

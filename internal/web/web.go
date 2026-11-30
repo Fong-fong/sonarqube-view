@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -28,6 +29,13 @@ type Server struct {
 	sonar      *sonar.Client
 	listenAddr string
 	epoch      string // differs per process, so poll tags from an older run never match
+
+	projectCtx     context.Context
+	refreshEvery   time.Duration
+	projects       map[string]*projectState
+	projectList    []sonar.Project
+	defaultProject string
+	projectMessage string
 }
 
 // New serves st. listenAddr is the address sona listens on; its host is the
@@ -37,11 +45,15 @@ func New(st *store.Store, client *sonar.Client, listenAddr string) *Server {
 }
 
 type view struct {
-	Snap      core.Snapshot
-	Filter    core.Filter
-	Shown     []core.Issue
-	SonarHost string
-	Tag       string // core.PollTag of what this view shows
+	Snap           core.Snapshot
+	Filter         core.Filter
+	Shown          []core.Issue
+	SonarHost      string
+	Tag            string // core.PollTag of what this view shows
+	Project        string
+	HasProject     bool
+	ProjectList    []sonar.Project
+	ProjectMessage string
 }
 
 // Tailwind classes, spelled out in full here so the Tailwind scanner
@@ -68,7 +80,7 @@ func gateClass(g core.GateStatus) string {
 }
 
 func (v view) title() string {
-	if p := v.Snap.Result.Project; p != "" {
+	if p := cmp.Or(v.Project, v.Snap.Result.Project); p != "" {
 		return "sona · " + p
 	}
 	return "sona"
@@ -97,23 +109,40 @@ func refuse(w http.ResponseWriter, r *http.Request, status int, msg string) {
 }
 
 func (s *Server) issues(w http.ResponseWriter, r *http.Request) {
-	snap := s.st.Get()
-	if !snap.Loaded() && snap.Err == nil { // nothing tried yet (or joins the start-up fetch); retries are POST /refresh
-		snap = s.st.Refresh(r.Context())
+	st, project, ok := s.selectProject(w, r)
+	if !ok {
+		return
 	}
-	s.render(w, r, snap)
+	var snap core.Snapshot
+	if st != nil {
+		snap = st.Get()
+		if !snap.Loaded() && snap.Err == nil { // first visit; retries are POST /refresh
+			snap = st.Refresh(r.Context())
+		}
+	}
+	s.render(w, r, project, st != nil, snap)
 }
 
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, s.st.Refresh(r.Context()))
+	st, project, ok := s.selectProject(w, r)
+	if !ok {
+		return
+	}
+	if st == nil {
+		refuse(w, r, http.StatusNotFound, "No project is available to refresh.")
+		return
+	}
+	s.render(w, r, project, true, st.Refresh(r.Context()))
 }
 
 // render answers htmx with the results fragment and everyone else (first
 // visit, reload, a pushed URL opened directly) with the whole page.
-func (s *Server) render(w http.ResponseWriter, r *http.Request, snap core.Snapshot) {
+func (s *Server) render(w http.ResponseWriter, r *http.Request, project string, hasProject bool, snap core.Snapshot) {
 	r.ParseForm() // a malformed query just yields no filter
 	f := core.ParseFilter(r.Form)
-	v := view{Snap: snap, Filter: f, Shown: f.Apply(snap.Result.Project, snap.Result.Issues), SonarHost: s.sonar.Host, Tag: core.PollTag(s.epoch, snap, f)}
+	v := view{Snap: snap, Filter: f, Shown: f.Apply(snap.Result.Project, snap.Result.Issues), SonarHost: s.sonar.Host,
+		Tag: core.PollTag(s.epoch+"\x00"+project, snap, f), Project: project, HasProject: hasProject,
+		ProjectList: s.projectList, ProjectMessage: s.projectMessage}
 	w.Header().Add("Vary", "HX-Request-Type, HX-Source, HX-PTag")
 	w.Header().Set("HX-PTag", v.Tag)
 	// Only #results polls. hx-ptag also stores tags on the form and the Reload

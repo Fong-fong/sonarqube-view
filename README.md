@@ -15,6 +15,15 @@
 
 ## sona web
 
+เลือก **Project** แล้วกด **Open project** เพื่อสลับ dashboard รายการมาจากโปรเจกต์ที่ token มองเห็นใน SonarQube ตอนเริ่ม `sona web` ถ้า `SONAR_PROJECT_KEY` หรือ project key จากไฟล์ scanner อยู่ในรายการ จะใช้เป็นค่าเริ่มต้น ไม่เช่นนั้นจะเปิดโปรเจกต์แรกตามชื่อ ถ้าดึงรายการไม่สำเร็จ ยังเปิดโปรเจกต์ที่กำหนดไว้ได้ URL จำโปรเจกต์ที่เลือก และหน้าเว็บแสดง issues กับ Quality Gate ของโปรเจกต์นั้น
+
+ตั้ง `SONAR_PROJECT_INCLUDE` เป็น Go regex เพื่อกรองรายการตาม **project key** (ค่าเริ่มต้นแสดงทั้งหมด) `SONAR_PROJECT_KEY` จะใช้เป็นค่าเริ่มต้นได้เมื่อผ่านตัวกรอง คำสั่งอื่นไม่ใช้ตัวกรองนี้
+
+```powershell
+$env:SONAR_PROJECT_INCLUDE = '^developer-(cpc|cpm|ntl|serialize)-.*$'
+sona web
+```
+
 ค่าเริ่มต้นเปิดเฉพาะเครื่องตัวเอง (`127.0.0.1`) token ของ SonarQube อยู่ในโปรเซส sona เท่านั้น ไม่ถูกส่งไปที่ browser
 - ตอบเฉพาะ Host ที่เป็น `localhost`/`127.0.0.1`/`::1` หรือ host ใน `-addr` (กัน DNS rebinding) และปฏิเสธ POST ที่มาจากเว็บอื่น (`http.CrossOriginProtection`)
 - กด **Details** เพื่อดูคำอธิบาย rule, โค้ดรอบบรรทัดที่พบ issue และคัดลอก `path:line` ปุ่มคัดลอกใช้ได้บน loopback หรือ HTTPS; โค้ดจะแสดงเมื่อ token มีสิทธิ์ **See Source Code**

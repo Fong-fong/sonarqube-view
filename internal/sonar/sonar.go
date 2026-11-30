@@ -115,8 +115,7 @@ func (c *Client) Gate(ctx context.Context, project string) (core.Gate, error) {
 // Load waits for the scanner's analysis (if taskFile exists) and reads issues and gate.
 // project may be empty when taskFile names it.
 func (c *Client) Load(ctx context.Context, project, taskFile string, wait time.Duration) (core.Result, error) {
-	content, _ := os.ReadFile(taskFile) // a missing file just means "no scan to wait for"
-	project, taskID, err := core.ResolveTask(project, core.ParseTaskFile(string(content)), taskFile)
+	project, taskID, err := core.ResolveTask(project, ReadTaskFile(taskFile), taskFile)
 	if err != nil {
 		return core.Result{}, err
 	}
@@ -125,6 +124,17 @@ func (c *Client) Load(ctx context.Context, project, taskFile string, wait time.D
 			return core.Result{}, err
 		}
 	}
+	return c.LoadProject(ctx, project)
+}
+
+// ReadTaskFile reads the scanner's task metadata if the file exists.
+func ReadTaskFile(path string) core.Task {
+	content, _ := os.ReadFile(path) // a missing file just means "no scan to wait for"
+	return core.ParseTaskFile(string(content))
+}
+
+// LoadProject reads a project's issues and gate without waiting on a scan.
+func (c *Client) LoadProject(ctx context.Context, project string) (core.Result, error) {
 	issues, err := c.Issues(ctx, project)
 	if err != nil {
 		return core.Result{}, err
