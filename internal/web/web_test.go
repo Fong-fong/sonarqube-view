@@ -329,22 +329,80 @@ func TestPollUnchangedIs304(t *testing.T) {
 		t.Fatal("responses must carry HX-PTag")
 	}
 
-	same := f.do(t, "GET", "/issues?severity=MAJOR", map[string]string{"HX-Request-Type": "partial", "HX-PTag": tag})
+	same := f.do(t, "GET", "/issues?severity=MAJOR", poll(tag))
 	if same.Code != http.StatusNotModified || same.Body.Len() != 0 {
 		t.Fatalf("unchanged poll: status %d, %d bytes", same.Code, same.Body.Len())
 	}
 
-	other := f.do(t, "GET", "/issues?severity=MINOR", map[string]string{"HX-Request-Type": "partial", "HX-PTag": tag})
+	other := f.do(t, "GET", "/issues?severity=MINOR", poll(tag))
 	if other.Code != 200 || other.Header().Get("HX-PTag") == tag {
 		t.Fatalf("changed filter: status %d tag %q", other.Code, other.Header().Get("HX-PTag"))
 	}
 
 	f.do(t, "POST", "/refresh?severity=MAJOR", map[string]string{"Sec-Fetch-Site": "same-origin"}) // new snapshot time
-	after := f.do(t, "GET", "/issues?severity=MAJOR", map[string]string{"HX-Request-Type": "partial", "HX-PTag": tag})
+	after := f.do(t, "GET", "/issues?severity=MAJOR", poll(tag))
 	if after.Code != 200 {
 		t.Fatalf("after a reload the poll must bring the new data, got %d", after.Code)
 	}
 	if f.fetches.Load() != 2 {
 		t.Errorf("polls must read the cache, not SonarQube; fetches=%d", f.fetches.Load())
+	}
+}
+
+// poll is what #results sends every 30 s once it holds a tag.
+func poll(tag string) map[string]string {
+	return map[string]string{"HX-Request": "true", "HX-Request-Type": "partial", "HX-Source": "main#results", "HX-PTag": tag}
+}
+
+// The hx-ptag extension stores a tag on whatever element sent a request, so
+// the form or the Reload button may send one too. Only #results polls; any
+// other sender must get the content.
+func TestPtagOnlyCountsForThePoller(t *testing.T) {
+	f := newFixture(t, twoIssues, nil)
+	tag := f.do(t, "GET", "/issues", map[string]string{"HX-Request-Type": "partial"}).Header().Get("HX-PTag")
+	fromForm := map[string]string{"HX-Request-Type": "partial", "HX-Source": "form#filters", "HX-PTag": tag}
+	if rec := f.do(t, "GET", "/issues", fromForm); rec.Code != 200 {
+		t.Fatalf("form request with a matching tag: status %d", rec.Code)
+	}
+	if rec := f.do(t, "GET", "/issues", poll(tag)); rec.Code != http.StatusNotModified {
+		t.Fatalf("poll with a matching tag: status %d", rec.Code)
+	}
+	if vary := f.do(t, "GET", "/issues", nil).Header().Values("Vary"); !strings.Contains(strings.Join(vary, ","), "HX-PTag") || !strings.Contains(strings.Join(vary, ","), "HX-Source") {
+		t.Errorf("Vary = %v", vary)
+	}
+}
+
+// A page left open across a sona restart must not get a 304 for a tag the
+// old process issued, even though generations start over.
+func TestRestartInvalidatesTags(t *testing.T) {
+	st := store.New(func(context.Context) (core.Result, error) { return twoIssues, nil }, time.Second)
+	get := func(h http.Handler, hdr map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "/issues", nil)
+		req.Host = "127.0.0.1:8080"
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	before := New(st, "http://sq", "127.0.0.1:8080").Handler()
+	tag := get(before, map[string]string{"HX-Request-Type": "partial"}).Header().Get("HX-PTag")
+	after := New(st, "http://sq", "127.0.0.1:8080").Handler() // a new sona process
+	if rec := get(after, poll(tag)); rec.Code != 200 {
+		t.Fatalf("poll across a restart: status %d", rec.Code)
+	}
+}
+
+// Polls and filter changes share one request queue (#filters): a poll is
+// dropped while a filter request runs, and a filter change replaces a poll in
+// flight, so an old poll can't land over newer results. The summary is the
+// live region screen readers announce. The summary is the
+// live region screen readers announce.
+func TestPollingMarkup(t *testing.T) {
+	body := newFixture(t, twoIssues, nil).do(t, "GET", "/", nil).Body.String()
+	mustContain(t, body, `id="filters"`, `hx-sync="this:replace"`, `hx-sync="#filters:drop"`, `hx-trigger="every 30s"`, `id="summary"`, `aria-live="polite"`)
+	if strings.Count(body, `aria-live="polite"`) != 1 {
+		t.Error("only the summary should be a live region; announcing the whole table on every poll is noise")
 	}
 }

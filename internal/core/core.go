@@ -29,8 +29,14 @@ var Severities = []Severity{Blocker, Critical, Major, Minor, Info}
 // GateStatus is a quality gate result: OK, ERROR or NONE (no gate computed).
 type GateStatus string
 
+const (
+	GateOK    GateStatus = "OK"
+	GateError GateStatus = "ERROR"
+	GateNone  GateStatus = "NONE"
+)
+
 // Failed reports whether the gate blocks: only ERROR does.
-func (g GateStatus) Failed() bool { return g == "ERROR" }
+func (g GateStatus) Failed() bool { return g == GateError }
 
 type Issue struct {
 	Key       string   `json:"key"`
@@ -222,8 +228,10 @@ func (f Filter) Apply(project string, issues []Issue) []Issue {
 
 // PollTag identifies what a polling page currently shows: the snapshot's
 // generation and the filter. Same tag means nothing to swap (hx-ptag).
-func PollTag(s Snapshot, f Filter) string {
+// epoch differs per sona run, because Gen starts over when sona restarts
+// while a page stays open.
+func PollTag(epoch string, s Snapshot, f Filter) string {
 	h := fnv.New64a()
-	fmt.Fprintf(h, "%d\x00%s\x00%s", s.Gen, f.Severity, f.Query)
+	fmt.Fprintf(h, "%s\x00%d\x00%s\x00%s", epoch, s.Gen, f.Severity, f.Query)
 	return strconv.FormatUint(h.Sum64(), 36)
 }

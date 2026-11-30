@@ -21,7 +21,7 @@ templ page(v view) {
 		</head>
 		<body class="mx-auto max-w-7xl p-6 font-sans text-sm text-slate-900">
 			<h1 class="mb-4 text-2xl font-bold">{ v.title() }</h1>
-			<form id="filters" class="mb-4 flex flex-wrap items-end gap-4" action="/issues" method="get" hx-get="/issues" hx-target="#results" hx-push-url="true" hx-trigger="change, input changed delay:300ms from:#q, submit">
+			<form id="filters" class="mb-4 flex flex-wrap items-end gap-4" action="/issues" method="get" hx-get="/issues" hx-target="#results" hx-push-url="true" hx-sync="this:replace" hx-trigger="change, input changed delay:300ms from:#q, submit">
 				<label class="flex flex-col gap-1 font-semibold">
 					Severity
 					<select name="severity" class="rounded border border-slate-300 px-2 py-1 font-normal">
@@ -38,7 +38,7 @@ templ page(v view) {
 				<button type="button" class="rounded border border-slate-300 bg-slate-50 px-3 py-1 hover:bg-slate-100" hx-post="/refresh" hx-target="#results" hx-include="#filters">Reload from SonarQube</button>
 			</form>
 			@summary(v, false)
-			<main id="results" aria-live="polite" hx-get="/issues" hx-include="#filters" hx-trigger="every 30s" hx-ptag={ v.Tag }>
+			<main id="results" hx-get="/issues" hx-include="#filters" hx-trigger="every 30s" hx-sync="#filters:drop" hx-ptag={ v.Tag }>
 				@results(v)
 			</main>
 		</body>
@@ -57,6 +57,7 @@ templ summary(v view, oob bool) {
 	<p
 		id="summary"
 		class="mb-3"
+		aria-live="polite"
 		if oob {
 			hx-swap-oob="true"
 		}
@@ -74,7 +75,7 @@ templ summary(v view, oob bool) {
 // data is reloaded, or a poll finds something new.
 templ results(v view) {
 	if v.Snap.Err != nil {
-		<p class="mb-3 rounded border border-red-600 bg-red-50 px-3 py-2" role="alert">
+		<p class={ alertClass } role="alert">
 			Refresh failed: { v.Snap.Err.Error() }
 			if v.Snap.Loaded() {
 				(showing data loaded at { v.Snap.At.Format("15:04:05") })
@@ -84,20 +85,20 @@ templ results(v view) {
 	if v.Snap.Loaded() {
 		<table class="w-full border-collapse">
 			<thead>
-				<tr><th class="border-b border-slate-300 bg-slate-50 px-2 py-1 text-left">Severity</th><th class="border-b border-slate-300 bg-slate-50 px-2 py-1 text-left">Type</th><th class="border-b border-slate-300 bg-slate-50 px-2 py-1 text-left">Location</th><th class="border-b border-slate-300 bg-slate-50 px-2 py-1 text-left">Message</th><th class="border-b border-slate-300 bg-slate-50 px-2 py-1 text-left">Rule</th></tr>
+				<tr><th class={ thClass }>Severity</th><th class={ thClass }>Type</th><th class={ thClass }>Location</th><th class={ thClass }>Message</th><th class={ thClass }>Rule</th></tr>
 			</thead>
 			<tbody>
 				for _, is := range v.Shown {
 					<tr>
-						<td class={ "border-b border-slate-200 px-2 py-1 align-top " + severityClass[is.Severity] }>{ string(is.Severity) }</td>
-						<td class="border-b border-slate-200 px-2 py-1 align-top">{ is.Type }</td>
-						<td class="border-b border-slate-200 px-2 py-1 align-top"><code class="text-xs">{ report.Loc(v.Snap.Result.Project, is) }</code></td>
-						<td class="border-b border-slate-200 px-2 py-1 align-top"><a class="text-blue-700 underline" href={ templ.SafeURL(core.IssueURL(v.SonarHost, v.Snap.Result.Project, is.Key)) }>{ is.Message }</a></td>
-						<td class="border-b border-slate-200 px-2 py-1 align-top"><code class="text-xs">{ is.Rule }</code></td>
+						<td class={ tdClass + " " + severityClass[is.Severity] }>{ string(is.Severity) }</td>
+						<td class={ tdClass }>{ is.Type }</td>
+						<td class={ tdClass }><code class="text-xs">{ report.Loc(v.Snap.Result.Project, is) }</code></td>
+						<td class={ tdClass }><a class="text-blue-700 underline" href={ templ.SafeURL(core.IssueURL(v.SonarHost, v.Snap.Result.Project, is.Key)) }>{ is.Message }</a></td>
+						<td class={ tdClass }><code class="text-xs">{ is.Rule }</code></td>
 					</tr>
 				}
 				if len(v.Shown) == 0 {
-					<tr><td colspan="5" class="border-b border-slate-200 px-2 py-1 align-top">No issues match the filter.</td></tr>
+					<tr><td colspan="5" class={ tdClass }>No issues match the filter.</td></tr>
 				}
 			</tbody>
 		</table>
@@ -106,5 +107,5 @@ templ results(v view) {
 
 // alert is a refusal or error htmx can swap in place of the results.
 templ alert(msg string) {
-	<p class="mb-3 rounded border border-red-600 bg-red-50 px-3 py-2" role="alert">{ msg }</p>
+	<p class={ alertClass } role="alert">{ msg }</p>
 }

@@ -4,6 +4,7 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
 	"errors"
 	"io/fs"
@@ -24,12 +25,13 @@ var staticFiles embed.FS
 type Server struct {
 	st                    *store.Store
 	sonarHost, listenAddr string
+	epoch                 string // differs per process, so poll tags from an older run never match
 }
 
 // New serves st. listenAddr is the address sona listens on; its host is the
 // only non-loopback Host header the server answers.
 func New(st *store.Store, sonarHost, listenAddr string) *Server {
-	return &Server{st: st, sonarHost: sonarHost, listenAddr: listenAddr}
+	return &Server{st: st, sonarHost: sonarHost, listenAddr: listenAddr, epoch: rand.Text()}
 }
 
 type view struct {
@@ -40,8 +42,14 @@ type view struct {
 	Tag       string // core.PollTag of what this view shows
 }
 
-// Tailwind classes per severity and gate status, spelled out in full so the
-// Tailwind scanner (input.css @source) finds them.
+// Tailwind classes, spelled out in full here so the Tailwind scanner
+// (input.css @source) finds the ones the views build from Go values.
+const (
+	thClass    = "border-b border-slate-300 bg-slate-50 px-2 py-1 text-left"
+	tdClass    = "border-b border-slate-200 px-2 py-1 align-top"
+	alertClass = "mb-3 rounded border border-red-600 bg-red-50 px-3 py-2"
+)
+
 var severityClass = map[core.Severity]string{
 	core.Blocker:  "font-semibold text-red-700",
 	core.Critical: "font-semibold text-red-700",
@@ -51,7 +59,7 @@ var severityClass = map[core.Severity]string{
 }
 
 func gateClass(g core.GateStatus) string {
-	if g == "OK" {
+	if g == core.GateOK {
 		return "text-green-700"
 	}
 	return "text-red-700" // ERROR, or NONE when no gate is set
@@ -102,10 +110,12 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 func (s *Server) render(w http.ResponseWriter, r *http.Request, snap core.Snapshot) {
 	r.ParseForm() // a malformed query just yields no filter
 	f := core.ParseFilter(r.Form)
-	v := view{Snap: snap, Filter: f, Shown: f.Apply(snap.Result.Project, snap.Result.Issues), SonarHost: s.sonarHost, Tag: core.PollTag(snap, f)}
-	w.Header().Add("Vary", "HX-Request-Type")
+	v := view{Snap: snap, Filter: f, Shown: f.Apply(snap.Result.Project, snap.Result.Issues), SonarHost: s.sonarHost, Tag: core.PollTag(s.epoch, snap, f)}
+	w.Header().Add("Vary", "HX-Request-Type, HX-Source, HX-PTag")
 	w.Header().Set("HX-PTag", v.Tag)
-	if r.Header.Get("HX-PTag") == v.Tag { // a poll and nothing changed: htmx keeps the page as it is
+	// Only #results polls. hx-ptag also stores tags on the form and the Reload
+	// button, and those must always get content.
+	if r.Header.Get("HX-Source") == "main#results" && r.Header.Get("HX-PTag") == v.Tag {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}

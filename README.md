@@ -86,4 +86,4 @@ winget install --id TailwindLabs.TailwindCSS --version 4.3.5 --exact
 
 บน Linux/macOS/CI ใช้ `make tailwind` ซึ่งดาวน์โหลดไฟล์จาก GitHub release ลง `bin/` และตรวจ sha256 ที่ pin ไว้
 
-แก้หน้าเว็บที่ `internal/web/views.templ` แล้วรัน `make generate css` (class ของ Tailwind ที่สร้างแบบ dynamic ต้องเขียนเต็มไว้ใน `web.go` ด้วย) ส่วน `htmx.min.js` กับ `hx-ptag.min.js` (4.0.2 จาก npm ตรวจ integrity แล้ว, sha256 `fd25ba3f…bc8aabd`) อยู่ใน `internal/web/static/` พร้อม LICENSE
+แก้หน้าเว็บที่ `internal/web/views.templ` แล้วรัน `make generate css` (class ของ Tailwind ที่สร้างแบบ dynamic ต้องเขียนเต็มไว้ใน `web.go` ด้วย) ส่วน `htmx.min.js` (sha256 `fd25ba3f…bc8aabd`) กับ `hx-ptag.min.js` (sha256 `1993b23e…de9ca069`) มาจาก tarball htmx 4.0.2 บน npm ที่ตรวจ integrity แล้ว อยู่ใน `internal/web/static/` พร้อม LICENSE

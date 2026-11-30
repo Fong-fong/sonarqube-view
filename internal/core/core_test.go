@@ -244,16 +244,17 @@ func TestPollTag(t *testing.T) {
 	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
 	base := Snapshot{Result: Result{Project: "p"}, At: at}
 	f := Filter{Severity: Major}
-	tag := PollTag(base, f)
-	if tag == "" || tag != PollTag(base, f) {
+	tag := PollTag("run1", base, f)
+	if tag == "" || tag != PollTag("run1", base, f) {
 		t.Fatalf("tag must be stable and non-empty: %q", tag)
 	}
 	failed := NextSnapshot(base, Result{}, errors.New("down"), at) // keeps the data, new generation
 	for name, other := range map[string]string{
-		"reloaded":       PollTag(Snapshot{Result: base.Result, At: at, Gen: 1}, f), // same clock tick, still new
-		"refresh failed": PollTag(failed, f),
-		"other filter":   PollTag(base, Filter{Severity: Minor}),
-		"other search":   PollTag(base, Filter{Severity: Major, Query: "x"}),
+		"reloaded":       PollTag("run1", Snapshot{Result: base.Result, At: at, Gen: 1}, f), // same clock tick, still new
+		"refresh failed": PollTag("run1", failed, f),
+		"other filter":   PollTag("run1", base, Filter{Severity: Minor}),
+		"other search":   PollTag("run1", base, Filter{Severity: Major, Query: "x"}),
+		"sona restarted": PollTag("run2", base, f), // Gen starts over; an open page must not get a stale 304
 	} {
 		if other == tag {
 			t.Errorf("%s: tag did not change", name)
@@ -274,7 +275,7 @@ func TestNextSnapshotGeneration(t *testing.T) {
 	if s1.Gen != 1 || s2.Gen != 2 || s3.Gen != 3 {
 		t.Fatalf("gens %d %d %d, want 1 2 3", s1.Gen, s2.Gen, s3.Gen)
 	}
-	if PollTag(s1, Filter{}) == PollTag(s2, Filter{}) {
+	if PollTag("run1", s1, Filter{}) == PollTag("run1", s2, Filter{}) {
 		t.Error("same-tick refreshes must give different poll tags")
 	}
 }
