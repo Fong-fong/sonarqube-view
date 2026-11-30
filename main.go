@@ -31,7 +31,7 @@ const usage = `sona: SonarQube Community issues in your terminal, CI and AI work
 
 Usage:
   sona tui      [flags]   browse open issues interactively
-  sona web      [flags]   serve the issues as a web page (default http://127.0.0.1:8080)
+  sona web      [flags]   serve the issues as a live web page (default http://127.0.0.1:8080)
   sona list     [flags]   print one issue per line (TSV, or -json for jq)
   sona export   [flags]   write a Markdown checklist for an AI agent to fix (-o - for stdout)
   sona ci       [flags]   write GitLab Code Quality JSON + HTML, exit 1 when the gate fails
@@ -79,10 +79,11 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	taskFile := fs.String("task-file", ".scannerwork/report-task.txt", "report-task.txt written by sonar-scanner")
 	wait := fs.Duration("wait", 5*time.Minute, "how long to wait for the server to finish the analysis")
 	out, failGate, asJSON := new(string), new(bool), new(bool) // set below only for the commands that take them
-	addr := new(string)
+	addr, every := new(string), new(time.Duration)
 	switch cmd {
 	case "web":
 		addr = fs.String("addr", "127.0.0.1:8080", "address to listen on; keep 127.0.0.1 unless others should read your issues")
+		every = fs.Duration("every", 5*time.Minute, "re-read SonarQube this often so open pages pick up new analyses (0 = only on Reload)")
 	case "list":
 		asJSON = fs.Bool("json", false, "print JSON Lines instead of tab-separated values")
 	case "export":
@@ -116,7 +117,7 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case "tui":
 		err = runTUI(ctx, newStore(), c.Host)
 	case "web":
-		err = serveWeb(ctx, newStore(), c.Host, *addr, stderr)
+		err = serveWeb(ctx, newStore(), c.Host, *addr, *every, stderr)
 	default:
 		var r core.Result
 		if r, err = load(ctx); err == nil {
@@ -213,7 +214,7 @@ func isBrokenPipe(err error) bool {
 }
 
 // serveWeb runs `sona web` until ctx ends (Ctrl+C), then shuts down cleanly.
-func serveWeb(ctx context.Context, st *store.Store, sonarHost, addr string, stderr io.Writer) error {
+func serveWeb(ctx context.Context, st *store.Store, sonarHost, addr string, every time.Duration, stderr io.Writer) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -227,5 +228,6 @@ func serveWeb(ctx context.Context, st *store.Store, sonarHost, addr string, stde
 		fmt.Fprintf(stderr, "sona web: warning: listening on %s; anyone on your network who can reach it can read your issues (open it by IP address or the host in -addr)\n", addr)
 	}
 	go st.Refresh(ctx) // warm the cache so the first page is quick
+	go st.RefreshEvery(ctx, every)
 	return web.Serve(ctx, ln, web.New(st, sonarHost, addr).Handler())
 }

@@ -1,0 +1,4 @@
+/* Tailwind source for static/app.css. Build with `make css`; commit the output. */
+@import "tailwindcss" source(none);
+@source "./views.templ";
+@source "./web.go"; /* severityClass / gateClass spell out their class names */

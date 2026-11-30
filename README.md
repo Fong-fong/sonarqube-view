@@ -5,7 +5,7 @@
 | คำสั่ง | ได้อะไร |
 |---|---|
 | `sona tui` | ตาราง issues ใน terminal: `↑/↓` เลื่อน, `s` กรอง severity, `e` export, `r` reload, `q` ออก |
-| `sona web [-addr 127.0.0.1:8080]` | หน้าเว็บ issues: กรอง severity และค้นหา (message, rule, ไฟล์) โดย URL เปลี่ยนตาม filter แชร์ลิงก์ได้ และมีปุ่ม reload จาก SonarQube กด Ctrl+C แล้วปิดอย่างเรียบร้อย (exit 0) |
+| `sona web [-addr 127.0.0.1:8080] [-every 5m]` | หน้าเว็บ issues: กรอง severity และค้นหา (message, rule, ไฟล์) โดย URL เปลี่ยนตาม filter แชร์ลิงก์ได้ มีปุ่ม reload จาก SonarQube หน้าเว็บ poll ทุก 30 วินาที (ถ้าข้อมูลไม่เปลี่ยนได้ 304) และ sona ดึง SonarQube เองทุก `-every` (`0` = เฉพาะตอนกด Reload) กด Ctrl+C แล้วปิดอย่างเรียบร้อย (exit 0) |
 | `sona list [-json]` | issue ละบรรทัด คั่นด้วย tab: severity, type, `path:line`, rule, message (ไม่มี header) หรือ JSON Lines สำหรับ `jq` |
 | `sona export [-o sonar-issues.md]` | checklist Markdown จัดกลุ่มตามไฟล์ (`path:line`, severity, rule, ลิงก์) ให้ AI แก้ ใช้ `-o -` เพื่อเขียนออก stdout |
 | `sona ci [-out sonar-report] [-fail-on-gate=false]` | `gl-code-quality-report.json` + `index.html` และ exit 1 ถ้า gate เป็น `ERROR` |
@@ -76,6 +76,14 @@ path ในไฟล์อ้างจาก root ของ project SonarQube (�
 make
 ```
 
-แสดงรายการ target: `test`, `vet`, `build` (ได้ `bin/sona`), `tui` (รันจาก source), `generate` (สร้าง `*_templ.go` ใหม่ ต้อง commit ด้วย), `check-generated` (ใช้ใน CI), `dev-web` (live reload ที่ http://localhost:7331), `release` (cross-compile ทุก OS ลง `dist/` พร้อม `SHA256SUMS`), `clean`
+แสดงรายการ target: `test`, `vet`, `build` (ได้ `bin/sona`), `tui` (รันจาก source), `generate` (สร้าง `*_templ.go` ใหม่), `css` (build `internal/web/static/app.css` ด้วย Tailwind), `check-generated` (ใช้ใน CI: ไฟล์ที่ generate ต้องตรงกับที่ commit), `dev` (live reload ทั้ง Go, templ และ CSS ที่ http://localhost:7331), `release` (cross-compile ทุก OS ลง `dist/` พร้อม `SHA256SUMS`), `clean`
 
-แก้หน้าเว็บที่ `internal/web/views.templ` แล้วรัน `make generate` ส่วน `htmx.min.js` (4.0.2 จาก npm ตรวจ integrity แล้ว, sha256 `fd25ba3f…bc8aabd`) อยู่ใน `internal/web/static/` พร้อม LICENSE
+Tailwind CSS ต้องเป็นเวอร์ชัน 4.3.5 เท่านั้น เพื่อให้ `app.css` build ออกมาเหมือนที่ commit ทุก byte บน Windows ติดตั้งด้วย:
+
+```powershell
+winget install --id TailwindLabs.TailwindCSS --version 4.3.5 --exact
+```
+
+บน Linux/macOS/CI ใช้ `make tailwind` ซึ่งดาวน์โหลดไฟล์จาก GitHub release ลง `bin/` และตรวจ sha256 ที่ pin ไว้
+
+แก้หน้าเว็บที่ `internal/web/views.templ` แล้วรัน `make generate css` (class ของ Tailwind ที่สร้างแบบ dynamic ต้องเขียนเต็มไว้ใน `web.go` ด้วย) ส่วน `htmx.min.js` กับ `hx-ptag.min.js` (4.0.2 จาก npm ตรวจ integrity แล้ว, sha256 `fd25ba3f…bc8aabd`) อยู่ใน `internal/web/static/` พร้อม LICENSE

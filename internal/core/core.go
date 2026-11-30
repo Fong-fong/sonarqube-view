@@ -4,6 +4,7 @@ package core
 
 import (
 	"fmt"
+	"hash/fnv"
 	"net/url"
 	"slices"
 	"strconv"
@@ -160,6 +161,7 @@ type Snapshot struct {
 	Result Result
 	At     time.Time
 	Err    error
+	Gen    uint64 // counts refreshes, failed ones too; the clock can repeat, this can't
 }
 
 // Loaded reports whether any refresh has succeeded yet.
@@ -170,9 +172,10 @@ func (s Snapshot) Loaded() bool { return !s.At.IsZero() }
 func NextSnapshot(prev Snapshot, r Result, err error, at time.Time) Snapshot {
 	if err != nil {
 		prev.Err = err
+		prev.Gen++
 		return prev
 	}
-	return Snapshot{Result: r, At: at}
+	return Snapshot{Result: r, At: at, Gen: prev.Gen + 1}
 }
 
 // DashboardURL links to the project's page in the SonarQube UI.
@@ -215,4 +218,12 @@ func (f Filter) Apply(project string, issues []Issue) []Issue {
 		out = append(out, is)
 	}
 	return out
+}
+
+// PollTag identifies what a polling page currently shows: the snapshot's
+// generation and the filter. Same tag means nothing to swap (hx-ptag).
+func PollTag(s Snapshot, f Filter) string {
+	h := fnv.New64a()
+	fmt.Fprintf(h, "%d\x00%s\x00%s", s.Gen, f.Severity, f.Query)
+	return strconv.FormatUint(h.Sum64(), 36)
 }

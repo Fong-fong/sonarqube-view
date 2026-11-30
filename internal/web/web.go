@@ -37,6 +37,24 @@ type view struct {
 	Filter    core.Filter
 	Shown     []core.Issue
 	SonarHost string
+	Tag       string // core.PollTag of what this view shows
+}
+
+// Tailwind classes per severity and gate status, spelled out in full so the
+// Tailwind scanner (input.css @source) finds them.
+var severityClass = map[core.Severity]string{
+	core.Blocker:  "font-semibold text-red-700",
+	core.Critical: "font-semibold text-red-700",
+	core.Major:    "text-orange-700",
+	core.Minor:    "text-yellow-700",
+	core.Info:     "text-slate-500",
+}
+
+func gateClass(g core.GateStatus) string {
+	if g == "OK" {
+		return "text-green-700"
+	}
+	return "text-red-700" // ERROR, or NONE when no gate is set
 }
 
 func (v view) title() string {
@@ -84,12 +102,17 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 func (s *Server) render(w http.ResponseWriter, r *http.Request, snap core.Snapshot) {
 	r.ParseForm() // a malformed query just yields no filter
 	f := core.ParseFilter(r.Form)
-	v := view{Snap: snap, Filter: f, Shown: f.Apply(snap.Result.Project, snap.Result.Issues), SonarHost: s.sonarHost}
+	v := view{Snap: snap, Filter: f, Shown: f.Apply(snap.Result.Project, snap.Result.Issues), SonarHost: s.sonarHost, Tag: core.PollTag(snap, f)}
 	w.Header().Add("Vary", "HX-Request-Type")
+	w.Header().Set("HX-PTag", v.Tag)
+	if r.Header.Get("HX-PTag") == v.Tag { // a poll and nothing changed: htmx keeps the page as it is
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	c := page(v)
 	if r.Header.Get("HX-Request-Type") == "partial" {
-		c = results(v)
+		c = partial(v)
 	}
 	c.Render(r.Context(), w) // an error here means the client has gone
 }

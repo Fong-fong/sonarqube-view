@@ -125,3 +125,37 @@ func TestPanickingFetchDoesNotWedgeTheStore(t *testing.T) {
 		t.Fatalf("store did not recover after a panic: %+v", snap)
 	}
 }
+
+// sona web re-reads SonarQube on its own so polling pages see new analyses.
+func TestRefreshEvery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		s := New(func(context.Context) (core.Result, error) {
+			calls.Add(1)
+			return core.Result{Project: "proj"}, nil
+		}, time.Second)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { s.RefreshEvery(ctx, 5*time.Minute); close(done) }()
+
+		time.Sleep(15*time.Minute + time.Second) // fake clock inside the bubble
+		synctest.Wait()
+		if n := calls.Load(); n != 3 {
+			t.Fatalf("after 15 minutes at 5m: %d fetches, want 3", n)
+		}
+		cancel()
+		<-done // stops when ctx ends
+	})
+}
+
+func TestRefreshEveryZeroIsOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		s := New(func(context.Context) (core.Result, error) { calls.Add(1); return core.Result{}, nil }, time.Second)
+		s.RefreshEvery(context.Background(), 0) // must return at once
+		if calls.Load() != 0 {
+			t.Fatal("0 must disable periodic refresh")
+		}
+	})
+}

@@ -239,3 +239,42 @@ func TestDashboardURL(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+func TestPollTag(t *testing.T) {
+	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	base := Snapshot{Result: Result{Project: "p"}, At: at}
+	f := Filter{Severity: Major}
+	tag := PollTag(base, f)
+	if tag == "" || tag != PollTag(base, f) {
+		t.Fatalf("tag must be stable and non-empty: %q", tag)
+	}
+	failed := NextSnapshot(base, Result{}, errors.New("down"), at) // keeps the data, new generation
+	for name, other := range map[string]string{
+		"reloaded":       PollTag(Snapshot{Result: base.Result, At: at, Gen: 1}, f), // same clock tick, still new
+		"refresh failed": PollTag(failed, f),
+		"other filter":   PollTag(base, Filter{Severity: Minor}),
+		"other search":   PollTag(base, Filter{Severity: Major, Query: "x"}),
+	} {
+		if other == tag {
+			t.Errorf("%s: tag did not change", name)
+		}
+	}
+	if strings.ContainsAny(tag, " \t\r\n\"") {
+		t.Errorf("tag must be safe in a header and an attribute: %q", tag)
+	}
+}
+
+// Every refresh, failed or not, gets a new generation, so two refreshes in
+// the same clock tick (coarse on Windows) still look different to pollers.
+func TestNextSnapshotGeneration(t *testing.T) {
+	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	s1 := NextSnapshot(Snapshot{}, Result{Project: "p"}, nil, at)
+	s2 := NextSnapshot(s1, Result{Project: "p"}, nil, at)
+	s3 := NextSnapshot(s2, Result{}, errors.New("down"), at)
+	if s1.Gen != 1 || s2.Gen != 2 || s3.Gen != 3 {
+		t.Fatalf("gens %d %d %d, want 1 2 3", s1.Gen, s2.Gen, s3.Gen)
+	}
+	if PollTag(s1, Filter{}) == PollTag(s2, Filter{}) {
+		t.Error("same-tick refreshes must give different poll tags")
+	}
+}

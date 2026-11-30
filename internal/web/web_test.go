@@ -306,3 +306,45 @@ func TestGetDoesNotRetryAfterFailure(t *testing.T) {
 		t.Fatalf("Reload should fetch again; fetches=%d", n)
 	}
 }
+
+// The summary (gate, counts) lives outside #results and is updated
+// out of band, so the table swap and the counters stay in step.
+func TestPartialCarriesOOBSummary(t *testing.T) {
+	f := newFixture(t, twoIssues, nil)
+	full := f.do(t, "GET", "/", nil).Body.String()
+	mustContain(t, full, `id="summary"`, `src="/static/hx-ptag.min.js"`, `hx-trigger="every 30s"`, `hx-ptag="`)
+	if strings.Contains(full, "hx-swap-oob") {
+		t.Error("the full page renders the summary in place, not out of band")
+	}
+	part := f.do(t, "GET", "/issues?severity=BLOCKER", map[string]string{"HX-Request-Type": "partial"}).Body.String()
+	mustContain(t, part, `id="summary"`, `hx-swap-oob="true"`, "1 of 2 open issues")
+}
+
+// Polling every 30 s costs nothing while the data and filter are unchanged.
+func TestPollUnchangedIs304(t *testing.T) {
+	f := newFixture(t, twoIssues, nil)
+	first := f.do(t, "GET", "/issues?severity=MAJOR", map[string]string{"HX-Request-Type": "partial"})
+	tag := first.Header().Get("HX-PTag")
+	if tag == "" {
+		t.Fatal("responses must carry HX-PTag")
+	}
+
+	same := f.do(t, "GET", "/issues?severity=MAJOR", map[string]string{"HX-Request-Type": "partial", "HX-PTag": tag})
+	if same.Code != http.StatusNotModified || same.Body.Len() != 0 {
+		t.Fatalf("unchanged poll: status %d, %d bytes", same.Code, same.Body.Len())
+	}
+
+	other := f.do(t, "GET", "/issues?severity=MINOR", map[string]string{"HX-Request-Type": "partial", "HX-PTag": tag})
+	if other.Code != 200 || other.Header().Get("HX-PTag") == tag {
+		t.Fatalf("changed filter: status %d tag %q", other.Code, other.Header().Get("HX-PTag"))
+	}
+
+	f.do(t, "POST", "/refresh?severity=MAJOR", map[string]string{"Sec-Fetch-Site": "same-origin"}) // new snapshot time
+	after := f.do(t, "GET", "/issues?severity=MAJOR", map[string]string{"HX-Request-Type": "partial", "HX-PTag": tag})
+	if after.Code != 200 {
+		t.Fatalf("after a reload the poll must bring the new data, got %d", after.Code)
+	}
+	if f.fetches.Load() != 2 {
+		t.Errorf("polls must read the cache, not SonarQube; fetches=%d", f.fetches.Load())
+	}
+}

@@ -82,3 +82,21 @@ func (s *Store) safeFetch(ctx context.Context) (r core.Result, err error) {
 	defer cancel()
 	return s.fetch(ctx)
 }
+
+// RefreshEvery refreshes on a timer until ctx ends, so pages that only poll
+// the store still see new analyses. d <= 0 turns it off.
+func (s *Store) RefreshEvery(ctx context.Context, d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	t := time.NewTicker(d)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.Refresh(ctx)
+		}
+	}
+}
