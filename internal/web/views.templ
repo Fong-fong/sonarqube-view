@@ -1,0 +1,83 @@
+package web
+
+import (
+	"sonarqube-view/internal/core"
+	"sonarqube-view/internal/report"
+	"strconv"
+)
+
+// page is the whole document: what a first visit, a reload or a pushed URL gets.
+templ page(v view) {
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ v.title() }</title>
+			<link rel="icon" href="data:,"/>
+			<link rel="stylesheet" href="/static/app.css"/>
+			<script src="/static/htmx.min.js" defer></script>
+		</head>
+		<body>
+			<h1>{ v.title() }</h1>
+			<form id="filters" action="/issues" method="get" hx-get="/issues" hx-target="#results" hx-push-url="true" hx-trigger="change, input changed delay:300ms from:#q, submit">
+				<label>
+					Severity
+					<select name="severity">
+						<option value="" selected?={ v.Filter.Severity == "" }>All</option>
+						for _, s := range core.Severities {
+							<option value={ string(s) } selected?={ v.Filter.Severity == s }>{ string(s) }</option>
+						}
+					</select>
+				</label>
+				<label>
+					Search
+					<input id="q" type="search" name="q" value={ v.Filter.Query } placeholder="message, rule or file"/>
+				</label>
+				<button type="button" hx-post="/refresh" hx-target="#results" hx-include="#filters">Reload from SonarQube</button>
+			</form>
+			<main id="results" aria-live="polite">
+				@results(v)
+			</main>
+		</body>
+	</html>
+}
+
+// results is the part htmx swaps when the filter changes or data is reloaded.
+templ results(v view) {
+	if v.Snap.Err != nil {
+		<p class="alert" role="alert">
+			Refresh failed: { v.Snap.Err.Error() }
+			if v.Snap.Loaded() {
+				(showing data loaded at { v.Snap.At.Format("15:04:05") })
+			}
+		</p>
+	}
+	if v.Snap.Loaded() {
+		<p class="summary">
+			Quality gate <strong class={ string(v.Snap.Result.Gate.Status) }>{ string(v.Snap.Result.Gate.Status) }</strong>
+			· { strconv.Itoa(len(v.Shown)) } of { strconv.Itoa(len(v.Snap.Result.Issues)) } open issues
+			· loaded { v.Snap.At.Format("15:04:05") }
+			· <a href={ templ.SafeURL(v.dashboardURL()) }>open in SonarQube</a>
+		</p>
+		<table>
+			<thead>
+				<tr><th>Severity</th><th>Type</th><th>Location</th><th>Message</th><th>Rule</th></tr>
+			</thead>
+			<tbody>
+				for _, is := range v.Shown {
+					<tr>
+						<td class={ string(is.Severity) }>{ string(is.Severity) }</td>
+						<td>{ is.Type }</td>
+						<td><code>{ report.Loc(v.Snap.Result.Project, is) }</code></td>
+						<td><a href={ templ.SafeURL(core.IssueURL(v.SonarHost, v.Snap.Result.Project, is.Key)) }>{ is.Message }</a></td>
+						<td><code>{ is.Rule }</code></td>
+					</tr>
+				}
+				if len(v.Shown) == 0 {
+					<tr><td colspan="5">No issues match the filter.</td></tr>
+				}
+			</tbody>
+		</table>
+	}
+}

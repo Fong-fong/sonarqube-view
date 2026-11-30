@@ -1,5 +1,5 @@
-# Dev tasks only. Users run the sona binary itself: sona tui | export | ci | version.
-# templ/Tailwind targets (generate, css, dev) get added with the MRs that introduce them.
+# Dev tasks only. Users run the sona binary itself: sona tui | web | list | export | ci | version.
+# Tailwind targets (css, dev-css) get added with the MR that introduces Tailwind.
 
 ifeq ($(OS),Windows_NT)
 EXE := .exe
@@ -9,7 +9,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 PLATFORMS := windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
 .DEFAULT_GOAL := help
-.PHONY: help test vet build tui release clean
+.PHONY: help test vet build tui generate check-generated dev-web release clean
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -25,6 +25,15 @@ build: ## build sona for this machine into bin/
 
 tui: ## run the TUI from source (needs SONAR_HOST_URL, SONAR_TOKEN)
 	go run . tui
+
+generate: ## regenerate *_templ.go from the .templ views (commit the result)
+	go tool templ generate
+
+check-generated: generate ## fail if the committed *_templ.go are stale (for CI)
+	git diff --exit-code -- '*_templ.go'
+
+dev-web: ## live reload: rebuild on .templ/.go changes, browse http://localhost:7331
+	go tool templ generate --watch --proxy=http://127.0.0.1:8080 --cmd="go run . web"
 
 release: test ## cross-compile sona for Windows, macOS and Linux into dist/
 	@rm -rf dist && mkdir -p dist

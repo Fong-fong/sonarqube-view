@@ -1,0 +1,211 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"sonarqube-view/internal/core"
+	"sonarqube-view/internal/store"
+)
+
+var twoIssues = core.Result{Project: "proj", Gate: core.Gate{Status: "ERROR"}, Issues: []core.Issue{
+	{Key: "K1", Rule: "go:S2068", Severity: "BLOCKER", Type: "VULNERABILITY", Component: "proj:config/db.go", Line: 7, Message: "Hard-coded <password>"},
+	{Key: "K2", Rule: "go:S117", Severity: "MINOR", Type: "CODE_SMELL", Component: "proj:internal/api.go", Line: 3, Message: "Rename variable"},
+}}
+
+type fixture struct {
+	h       http.Handler
+	fetches atomic.Int32
+}
+
+func newFixture(t *testing.T, r core.Result, err error) *fixture {
+	t.Helper()
+	f := &fixture{}
+	st := store.New(func(context.Context) (core.Result, error) {
+		f.fetches.Add(1)
+		return r, err
+	}, time.Second)
+	f.h = New(st, "http://sq", "127.0.0.1:8080").Handler()
+	return f
+}
+
+func (f *fixture) do(t *testing.T, method, target string, header map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, target, nil)
+	req.Host = "127.0.0.1:8080"
+	for k, v := range header {
+		if k == "Host" {
+			req.Host = v
+			continue
+		}
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, req)
+	return rec
+}
+
+func mustContain(t *testing.T, body string, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(body, w) {
+			t.Errorf("body missing %q", w)
+		}
+	}
+}
+
+func TestFullPage(t *testing.T) {
+	rec := newFixture(t, twoIssues, nil).do(t, "GET", "/", nil)
+	if rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	body := rec.Body.String()
+	mustContain(t, body, "<!doctype html>", `src="/static/htmx.min.js"`, `href="/static/app.css"`,
+		"Hard-coded &lt;password&gt;", "Rename variable", "config/db.go:7",
+		"http://sq/project/issues?id=proj&amp;open=K1", `id="filters"`, `hx-get="/issues"`)
+	if strings.Contains(body, "<password>") {
+		t.Error("issue message must be HTML-escaped")
+	}
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe") {
+		t.Errorf("CSP = %q", csp)
+	}
+}
+
+// htmx asks for a partial and gets only the results fragment; the same URL
+// opened directly (a pushed URL, a reload, no JS) gets the whole page.
+func TestIssuesPartialAndFull(t *testing.T) {
+	f := newFixture(t, twoIssues, nil)
+
+	part := f.do(t, "GET", "/issues?severity=BLOCKER", map[string]string{"HX-Request": "true", "HX-Request-Type": "partial"})
+	body := part.Body.String()
+	if part.Code != 200 || strings.Contains(body, "<html") {
+		t.Fatalf("status %d, want a fragment:\n%s", part.Code, body)
+	}
+	mustContain(t, body, "Hard-coded", "1 of 2 open issues")
+	if strings.Contains(body, "Rename variable") {
+		t.Error("MINOR issue should be filtered out")
+	}
+	if !strings.Contains(part.Header().Get("Vary"), "HX-Request-Type") {
+		t.Error("partial and full responses share a URL, so Vary must name HX-Request-Type")
+	}
+
+	full := f.do(t, "GET", "/issues?severity=BLOCKER&q=password", nil)
+	mustContain(t, full.Body.String(), "<!doctype html>", `<option value="BLOCKER" selected`, `value="password"`, "1 of 2 open issues")
+}
+
+func TestRefresh(t *testing.T) {
+	f := newFixture(t, twoIssues, nil)
+	f.do(t, "GET", "/", nil) // first load
+
+	rec := f.do(t, "POST", "/refresh?severity=MINOR", map[string]string{"Sec-Fetch-Site": "same-origin", "HX-Request-Type": "partial"})
+	if rec.Code != 200 || f.fetches.Load() != 2 {
+		t.Fatalf("status %d, fetches %d", rec.Code, f.fetches.Load())
+	}
+	mustContain(t, rec.Body.String(), "Rename variable", "1 of 2 open issues")
+}
+
+// Another site must not be able to make the browser trigger refreshes.
+func TestRefreshRejectsCrossSite(t *testing.T) {
+	f := newFixture(t, twoIssues, nil)
+	rec := f.do(t, "POST", "/refresh", map[string]string{"Sec-Fetch-Site": "cross-site"})
+	if rec.Code != http.StatusForbidden || f.fetches.Load() != 0 {
+		t.Fatalf("status %d, fetches %d", rec.Code, f.fetches.Load())
+	}
+}
+
+// DNS rebinding: a page on evil.example resolving to 127.0.0.1 is same-origin
+// to the browser, so only the Host header gives it away. Reading issues needs
+// a host sona was started for.
+func TestUnknownHostRejected(t *testing.T) {
+	f := newFixture(t, twoIssues, nil)
+	for _, host := range []string{"evil.example:8080", "evil.example"} {
+		if rec := f.do(t, "GET", "/", map[string]string{"Host": host}); rec.Code != http.StatusMisdirectedRequest {
+			t.Errorf("%s: status %d", host, rec.Code)
+		}
+	}
+	for _, host := range []string{"localhost:8080", "127.0.0.1:8080", "[::1]:8080"} {
+		if rec := f.do(t, "GET", "/", map[string]string{"Host": host}); rec.Code != 200 {
+			t.Errorf("%s: status %d", host, rec.Code)
+		}
+	}
+	if f.fetches.Load() != 1 {
+		t.Errorf("rejected requests must not reach SonarQube; fetches=%d", f.fetches.Load())
+	}
+}
+
+func TestStaticAssetsAreEmbedded(t *testing.T) {
+	f := newFixture(t, twoIssues, nil)
+	js := f.do(t, "GET", "/static/htmx.min.js", nil)
+	if js.Code != 200 || !strings.HasPrefix(js.Body.String(), "var htmx=") || !strings.Contains(js.Header().Get("Content-Type"), "javascript") {
+		t.Fatalf("htmx: status %d type %q", js.Code, js.Header().Get("Content-Type"))
+	}
+	if css := f.do(t, "GET", "/static/app.css", nil); css.Code != 200 || !strings.Contains(css.Header().Get("Content-Type"), "css") {
+		t.Fatalf("css: status %d", css.Code)
+	}
+	if rec := f.do(t, "GET", "/static/../web_test.go", nil); rec.Code == 200 {
+		t.Error("static handler must only serve the embedded files")
+	}
+}
+
+// SonarQube down on the first load: the page still renders and says why.
+func TestFirstLoadFailureShowsError(t *testing.T) {
+	rec := newFixture(t, core.Result{}, errors.New("connection refused")).do(t, "GET", "/", nil)
+	if rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	mustContain(t, rec.Body.String(), `role="alert"`, "connection refused")
+}
+
+// Ctrl+C: Serve stops taking new connections but lets a running request finish.
+func TestServeShutsDownGracefully(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		io.WriteString(w, "finished")
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, ln, h) }()
+
+	got := make(chan string, 1)
+	go func() {
+		resp, err := http.Get("http://" + ln.Addr().String() + "/slow")
+		if err != nil {
+			got <- "error: " + err.Error()
+			return
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		got <- string(b)
+	}()
+	<-started
+	cancel()
+
+	select {
+	case err := <-served:
+		t.Fatalf("Serve returned (%v) while a request was still running", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	if body := <-got; body != "finished" {
+		t.Fatalf("in-flight request got %q", body)
+	}
+	if err := <-served; err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+}

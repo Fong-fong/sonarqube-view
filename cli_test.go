@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fakeSonarQube(t *testing.T) *httptest.Server {
@@ -187,5 +190,54 @@ func TestCLICIWritesReports(t *testing.T) {
 				t.Errorf("%v: %v", c.args, err)
 			}
 		}
+	}
+}
+
+// sona web serves the page and, on Ctrl+C, shuts down and exits 0.
+func TestCLIWebServesAndStops(t *testing.T) {
+	env := sonarEnv(fakeSonarQube(t))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	t.Chdir(t.TempDir())
+
+	pr, pw := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- cli(ctx, []string{"web", "-addr", "127.0.0.1:0"}, func(k string) string { return env[k] }, io.Discard, pw)
+		pw.Close()
+	}()
+
+	line, err := bufio.NewReader(pr).ReadString('\n') // "sona web: http://127.0.0.1:NNNN"
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := strings.TrimSpace(line[strings.Index(line, "http://"):])
+	go io.Copy(io.Discard, pr)
+
+	resp, err := http.Get(url + "/issues?severity=BLOCKER")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "blocker one") || strings.Contains(string(body), "minor one") {
+		t.Fatalf("status %d body:\n%s", resp.StatusCode, body)
+	}
+
+	cancel()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d, want 0 after a clean shutdown", code)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("sona web did not stop")
+	}
+}
+
+func TestCLIWebBadAddr(t *testing.T) {
+	code, _, errOut := runSona(t, context.Background(), sonarEnv(fakeSonarQube(t)), "web", "-addr", "not-an-address")
+	if code != 1 || !strings.Contains(errOut, "not-an-address") {
+		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"sonarqube-view/internal/report"
 	"sonarqube-view/internal/sonar"
 	"sonarqube-view/internal/store"
+	"sonarqube-view/internal/web"
 )
 
 // version is set at release build time: -ldflags "-X main.version=..."
@@ -29,6 +31,7 @@ const usage = `sona: SonarQube Community issues in your terminal, CI and AI work
 
 Usage:
   sona tui      [flags]   browse open issues interactively
+  sona web      [flags]   serve the issues as a web page (default http://127.0.0.1:8080)
   sona list     [flags]   print one issue per line (TSV, or -json for jq)
   sona export   [flags]   write a Markdown checklist for an AI agent to fix (-o - for stdout)
   sona ci       [flags]   write GitLab Code Quality JSON + HTML, exit 1 when the gate fails
@@ -64,7 +67,7 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return 0
-	case "tui", "list", "export", "ci":
+	case "tui", "web", "list", "export", "ci":
 	default:
 		fmt.Fprintf(stderr, "sona: unknown command %q\n\n%s", cmd, usage)
 		return 2
@@ -75,7 +78,10 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	taskFile := fs.String("task-file", ".scannerwork/report-task.txt", "report-task.txt written by sonar-scanner")
 	wait := fs.Duration("wait", 5*time.Minute, "how long to wait for the server to finish the analysis")
 	out, failGate, asJSON := new(string), new(bool), new(bool) // set below only for the commands that take them
+	addr := new(string)
 	switch cmd {
+	case "web":
+		addr = fs.String("addr", "127.0.0.1:8080", "address to listen on; keep 127.0.0.1 unless others should read your issues")
 	case "list":
 		asJSON = fs.Bool("json", false, "print JSON Lines instead of tab-separated values")
 	case "export":
@@ -103,10 +109,15 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	load := func(ctx context.Context) (core.Result, error) { return c.Load(ctx, project, *taskFile, *wait) }
 
 	var err error
-	if cmd == "tui" {
-		// a fetch may wait for the analysis, then reads issues and gate
-		err = runTUI(ctx, store.New(load, *wait+time.Minute), c.Host)
-	} else {
+	switch cmd {
+	case "tui", "web":
+		st := store.New(load, *wait+time.Minute) // a fetch may wait for the analysis, then reads issues and gate
+		if cmd == "tui" {
+			err = runTUI(ctx, st, c.Host)
+		} else {
+			err = serveWeb(ctx, st, c.Host, *addr, stderr)
+		}
+	default:
 		var r core.Result
 		if r, err = load(ctx); err == nil {
 			err = run(cmd, r, c.Host, *out, *asJSON, *failGate, stdout, stderr)
@@ -199,4 +210,27 @@ func isBrokenPipe(err error) bool {
 		}
 	}
 	return false
+}
+
+// serveWeb runs `sona web` until ctx ends (Ctrl+C), then shuts down cleanly.
+func serveWeb(ctx context.Context, st *store.Store, sonarHost, addr string, stderr io.Writer) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+		host = "localhost" // a clickable URL for "all interfaces"
+	}
+	fmt.Fprintf(stderr, "sona web: http://%s\n", net.JoinHostPort(host, port))
+	if asked, _, _ := net.SplitHostPort(addr); !isLoopback(asked) {
+		fmt.Fprintf(stderr, "sona web: warning: listening on %s; anyone who can reach it can read your issues\n", addr)
+	}
+	go st.Refresh(ctx) // warm the cache so the first page is quick
+	return web.Serve(ctx, ln, web.New(st, sonarHost, addr).Handler())
+}
+
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
 }

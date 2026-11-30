@@ -5,12 +5,20 @@
 | คำสั่ง | ได้อะไร |
 |---|---|
 | `sona tui` | ตาราง issues ใน terminal: `↑/↓` เลื่อน, `s` กรอง severity, `e` export, `r` reload, `q` ออก |
+| `sona web [-addr 127.0.0.1:8080]` | หน้าเว็บ issues: กรอง severity และค้นหา (message, rule, ไฟล์) โดย URL เปลี่ยนตาม filter แชร์ลิงก์ได้ และมีปุ่ม reload จาก SonarQube กด Ctrl+C แล้วปิดอย่างเรียบร้อย (exit 0) |
 | `sona list [-json]` | issue ละบรรทัด คั่นด้วย tab: severity, type, `path:line`, rule, message (ไม่มี header) หรือ JSON Lines สำหรับ `jq` |
 | `sona export [-o sonar-issues.md]` | checklist Markdown จัดกลุ่มตามไฟล์ (`path:line`, severity, rule, ลิงก์) ให้ AI แก้ ใช้ `-o -` เพื่อเขียนออก stdout |
 | `sona ci [-out sonar-report] [-fail-on-gate=false]` | `gl-code-quality-report.json` + `index.html` และ exit 1 ถ้า gate เป็น `ERROR` |
 | `sona version` | เวอร์ชันของ binary |
 
 ทุกคำสั่งรับ `-task-file` (ค่าเริ่มต้น `.scannerwork/report-task.txt`) และ `-wait` (ค่าเริ่มต้น `5m`) ดู flag ทั้งหมดด้วย `sona <command> -h`
+
+## sona web
+
+ค่าเริ่มต้นเปิดเฉพาะเครื่องตัวเอง (`127.0.0.1`) token ของ SonarQube อยู่ในโปรเซส sona เท่านั้น ไม่ถูกส่งไปที่ browser
+- ตอบเฉพาะ Host ที่เป็น `localhost`/`127.0.0.1`/`::1` หรือ host ใน `-addr` (กัน DNS rebinding) และปฏิเสธ POST ที่มาจากเว็บอื่น (`http.CrossOriginProtection`)
+- CSP แบบเข้ม (`script-src 'self'`) โดย htmx 4.0.2 กับ CSS ฝังอยู่ใน binary ไม่โหลดจาก CDN
+- ถ้าตั้ง `-addr` เป็น address อื่น sona จะเตือน เพราะใครเข้าถึงได้ก็อ่าน issues ได้
 
 ## ใช้กับ pipe
 
@@ -68,4 +76,6 @@ path ในไฟล์อ้างจาก root ของ project SonarQube (�
 make
 ```
 
-แสดงรายการ target: `test`, `vet`, `build` (ได้ `bin/sona`), `tui` (รันจาก source), `release` (cross-compile ทุก OS ลง `dist/` พร้อม `SHA256SUMS`), `clean`
+แสดงรายการ target: `test`, `vet`, `build` (ได้ `bin/sona`), `tui` (รันจาก source), `generate` (สร้าง `*_templ.go` ใหม่ ต้อง commit ด้วย), `check-generated` (ใช้ใน CI), `dev-web` (live reload ที่ http://localhost:7331), `release` (cross-compile ทุก OS ลง `dist/` พร้อม `SHA256SUMS`), `clean`
+
+แก้หน้าเว็บที่ `internal/web/views.templ` แล้วรัน `make generate` ส่วน `htmx.min.js` (4.0.2 จาก npm ตรวจ integrity แล้ว, sha256 `fd25ba3f…bc8aabd`) อยู่ใน `internal/web/static/` พร้อม LICENSE

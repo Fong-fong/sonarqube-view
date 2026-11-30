@@ -4,3 +4,4 @@ sonar-issues.md
 bin/
 dist/
 *~
+.playwright-mcp/

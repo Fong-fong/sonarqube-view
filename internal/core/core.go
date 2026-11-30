@@ -179,3 +179,47 @@ func NextSnapshot(prev Snapshot, r Result, err error, at time.Time) Snapshot {
 func IssueURL(host, project, key string) string {
 	return host + "/project/issues?" + url.Values{"id": {project}, "open": {key}}.Encode()
 }
+
+// Filter is what the web view narrows issues by. The zero value shows all.
+type Filter struct {
+	Severity Severity // "" for every severity
+	Query    string   // case-insensitive match on message, rule or file
+}
+
+// ParseFilter reads a filter from a URL query (?severity=MAJOR&q=password).
+// An unknown severity is dropped rather than trusted.
+func ParseFilter(v url.Values) Filter {
+	f := Filter{Query: strings.TrimSpace(v.Get("q"))}
+	if s := Severity(v.Get("severity")); slices.Contains(Severities, s) {
+		f.Severity = s
+	}
+	return f
+}
+
+// Values is the filter as a URL query, empty fields left out.
+func (f Filter) Values() url.Values {
+	v := url.Values{}
+	if f.Severity != "" {
+		v.Set("severity", string(f.Severity))
+	}
+	if f.Query != "" {
+		v.Set("q", f.Query)
+	}
+	return v
+}
+
+// Apply returns the issues that match the filter, in their original order.
+func (f Filter) Apply(project string, issues []Issue) []Issue {
+	q := strings.ToLower(f.Query)
+	var out []Issue
+	for _, is := range issues {
+		if f.Severity != "" && is.Severity != f.Severity {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(is.Message+"\n"+is.Rule+"\n"+FilePath(project, is.Component)), q) {
+			continue
+		}
+		out = append(out, is)
+	}
+	return out
+}

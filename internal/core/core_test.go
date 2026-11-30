@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -187,5 +188,57 @@ func TestSnapshotLoaded(t *testing.T) {
 	}
 	if !NextSnapshot(Snapshot{}, Result{Project: "p"}, nil, at).Loaded() {
 		t.Error("a successful load is loaded")
+	}
+}
+
+func TestParseFilter(t *testing.T) {
+	cases := []struct {
+		query string
+		want  Filter
+	}{
+		{"", Filter{}},
+		{"severity=BLOCKER&q=+password+", Filter{Severity: Blocker, Query: "password"}},
+		{"severity=blocker", Filter{}}, // exact names only; anything else means no filter
+		{"severity=ALL", Filter{}},
+		{"severity=<script>", Filter{}},
+	}
+	for _, c := range cases {
+		v, _ := url.ParseQuery(c.query)
+		if got := ParseFilter(v); got != c.want {
+			t.Errorf("%q: got %+v want %+v", c.query, got, c.want)
+		}
+	}
+}
+
+func TestFilterApply(t *testing.T) {
+	in := []Issue{
+		{Key: "a", Severity: Blocker, Rule: "go:S2068", Component: "p:config/db.go", Line: 7, Message: "Hard-coded password"},
+		{Key: "b", Severity: Minor, Rule: "go:S117", Component: "p:internal/api.go", Line: 3, Message: "Rename variable"},
+		{Key: "c", Severity: Blocker, Rule: "go:S1", Component: "p:main.go", Message: "Something else"},
+	}
+	cases := []struct {
+		f    Filter
+		want string
+	}{
+		{Filter{}, "a,b,c"},
+		{Filter{Severity: Blocker}, "a,c"},
+		{Filter{Query: "PASSWORD"}, "a"},  // message, case-insensitive
+		{Filter{Query: "s117"}, "b"},      // rule
+		{Filter{Query: "internal/"}, "b"}, // file path
+		{Filter{Severity: Minor, Query: "password"}, ""},
+	}
+	for _, c := range cases {
+		if got := keys(c.f.Apply("p", in)); got != c.want {
+			t.Errorf("%+v: got %q want %q", c.f, got, c.want)
+		}
+	}
+}
+
+func TestFilterValues(t *testing.T) {
+	if got := (Filter{Severity: Major, Query: "a b"}).Values().Encode(); got != "q=a+b&severity=MAJOR" {
+		t.Errorf("got %s", got)
+	}
+	if got := (Filter{}).Values().Encode(); got != "" {
+		t.Errorf("empty filter should give no query string, got %s", got)
 	}
 }
