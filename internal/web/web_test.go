@@ -209,3 +209,100 @@ func TestServeShutsDownGracefully(t *testing.T) {
 		t.Fatalf("Serve: %v", err)
 	}
 }
+
+// A page waiting on SonarQube (minutes, during an analysis) must not hold
+// Ctrl+C hostage: shutdown cancels request contexts, and Serve returns nil.
+func TestServeCancelsWaitingRequests(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done() // like store.Refresh(r.Context()) waiting on a long fetch
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, ln, h) }()
+	go http.Get("http://" + ln.Addr().String() + "/")
+	<-started
+	cancel()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Fatalf("Serve: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Serve waited for a request that only ends when cancelled")
+	}
+}
+
+// htmx 4 swaps 4xx responses into the page, so refusals are small HTML
+// fragments, not plain text.
+func TestRefusalsAreFragments(t *testing.T) {
+	f := newFixture(t, twoIssues, nil)
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"cross-site POST": f.do(t, "POST", "/refresh", map[string]string{"Sec-Fetch-Site": "cross-site"}),
+		"unknown Host":    f.do(t, "GET", "/", map[string]string{"Host": "evil.example"}),
+	} {
+		body := rec.Body.String()
+		if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") || !strings.Contains(body, `role="alert"`) || strings.Contains(body, "<html") {
+			t.Errorf("%s: status %d type %q body %q", name, rec.Code, rec.Header().Get("Content-Type"), body)
+		}
+	}
+}
+
+// Binding every interface (-addr :8080) must keep the rebinding guard: LAN
+// users come in by IP address, an attacker's page only by its domain name.
+func TestHostGuardOnAllInterfaces(t *testing.T) {
+	cases := []struct {
+		listen, host string
+		want         int
+	}{
+		{":8080", "evil.example:8080", http.StatusMisdirectedRequest},
+		{"0.0.0.0:8080", "evil.example", http.StatusMisdirectedRequest},
+		{":8080", "192.168.1.5:8080", 200},
+		{":8080", "[fe80::1]:8080", 200},
+		{":8080", "localhost:8080", 200},
+		{"MyHost:8080", "myhost:8080", 200}, // the name the user chose in -addr
+		{"myhost:8080", "otherhost:8080", http.StatusMisdirectedRequest},
+	}
+	for _, c := range cases {
+		st := store.New(func(context.Context) (core.Result, error) { return twoIssues, nil }, time.Second)
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Host = c.host
+		rec := httptest.NewRecorder()
+		New(st, "http://sq", c.listen).Handler().ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("listen %s, Host %s: status %d want %d", c.listen, c.host, rec.Code, c.want)
+		}
+	}
+}
+
+func TestIsLoopbackAddr(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"127.0.0.1:8080": true, "localhost:8080": true, "[::1]:8080": true, "LOCALHOST:1": true,
+		":8080": false, "0.0.0.0:8080": false, "[::]:8080": false, "192.168.1.5:8080": false, "myhost:8080": false,
+	} {
+		if got := IsLoopbackAddr(addr); got != want {
+			t.Errorf("%s: got %v", addr, got)
+		}
+	}
+}
+
+// GET is safe: after a failed load, page views (or an <img src> on some other
+// site) must not keep hitting SonarQube. Retrying is the Reload button's POST.
+func TestGetDoesNotRetryAfterFailure(t *testing.T) {
+	f := newFixture(t, core.Result{}, errors.New("connection refused"))
+	f.do(t, "GET", "/", nil)
+	f.do(t, "GET", "/", nil)
+	f.do(t, "GET", "/issues?severity=MAJOR", nil)
+	if n := f.fetches.Load(); n != 1 {
+		t.Fatalf("GETs fetched %d times, want only the first visit", n)
+	}
+	f.do(t, "POST", "/refresh", map[string]string{"Sec-Fetch-Site": "same-origin"})
+	if n := f.fetches.Load(); n != 2 {
+		t.Fatalf("Reload should fetch again; fetches=%d", n)
+	}
+}

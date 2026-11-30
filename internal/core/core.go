@@ -175,6 +175,11 @@ func NextSnapshot(prev Snapshot, r Result, err error, at time.Time) Snapshot {
 	return Snapshot{Result: r, At: at}
 }
 
+// DashboardURL links to the project's page in the SonarQube UI.
+func DashboardURL(host, project string) string {
+	return host + "/dashboard?" + url.Values{"id": {project}}.Encode()
+}
+
 // IssueURL links to one issue in the SonarQube UI, with the query escaped.
 func IssueURL(host, project, key string) string {
 	return host + "/project/issues?" + url.Values{"id": {project}, "open": {key}}.Encode()
@@ -194,18 +199,6 @@ func ParseFilter(v url.Values) Filter {
 		f.Severity = s
 	}
 	return f
-}
-
-// Values is the filter as a URL query, empty fields left out.
-func (f Filter) Values() url.Values {
-	v := url.Values{}
-	if f.Severity != "" {
-		v.Set("severity", string(f.Severity))
-	}
-	if f.Query != "" {
-		v.Set("q", f.Query)
-	}
-	return v
 }
 
 // Apply returns the issues that match the filter, in their original order.

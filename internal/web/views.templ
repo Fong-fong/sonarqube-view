@@ -58,7 +58,7 @@ templ results(v view) {
 			Quality gate <strong class={ string(v.Snap.Result.Gate.Status) }>{ string(v.Snap.Result.Gate.Status) }</strong>
 			· { strconv.Itoa(len(v.Shown)) } of { strconv.Itoa(len(v.Snap.Result.Issues)) } open issues
 			· loaded { v.Snap.At.Format("15:04:05") }
-			· <a href={ templ.SafeURL(v.dashboardURL()) }>open in SonarQube</a>
+			· <a href={ templ.SafeURL(core.DashboardURL(v.SonarHost, v.Snap.Result.Project)) }>open in SonarQube</a>
 		</p>
 		<table>
 			<thead>
@@ -80,4 +80,9 @@ templ results(v view) {
 			</tbody>
 		</table>
 	}
+}
+
+// alert is a refusal or error htmx can swap in place of the results.
+templ alert(msg string) {
+	<p class="alert" role="alert">{ msg }</p>
 }

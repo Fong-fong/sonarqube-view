@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -47,10 +46,6 @@ func (v view) title() string {
 	return "sona"
 }
 
-func (v view) dashboardURL() string {
-	return v.SonarHost + "/dashboard?" + url.Values{"id": {v.Snap.Result.Project}}.Encode()
-}
-
 func (s *Server) Handler() http.Handler {
 	static, _ := fs.Sub(staticFiles, "static")
 	mux := http.NewServeMux()
@@ -58,12 +53,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.issues)
 	mux.HandleFunc("GET /issues", s.issues)
 	mux.HandleFunc("POST /refresh", s.refresh)
-	return s.guardHost(securityHeaders(http.NewCrossOriginProtection().Handler(mux)))
+	cop := http.NewCrossOriginProtection()
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		refuse(w, r, http.StatusForbidden, "Refused: this request came from another site.")
+	}))
+	return securityHeaders(s.guardHost(cop.Handler(mux)))
+}
+
+// refuse answers with an HTML fragment: htmx 4 swaps 4xx bodies into the page.
+func refuse(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	alert(msg).Render(r.Context(), w)
 }
 
 func (s *Server) issues(w http.ResponseWriter, r *http.Request) {
 	snap := s.st.Get()
-	if !snap.Loaded() { // first visit, or the last attempt failed: try now
+	if !snap.Loaded() && snap.Err == nil { // nothing tried yet (or joins the start-up fetch); retries are POST /refresh
 		snap = s.st.Refresh(r.Context())
 	}
 	s.render(w, r, snap)
@@ -90,23 +96,32 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, snap core.Snapsh
 
 // guardHost answers only Host headers sona was started for. A DNS-rebinding
 // page (evil.example resolving to 127.0.0.1) is same-origin to the browser;
-// its Host header is the one thing that gives it away.
+// its Host header, a domain name, is the one thing that gives it away. So an
+// IP address, localhost and the host named in -addr pass; other names don't,
+// even when sona listens on every interface.
 func (s *Server) guardHost(next http.Handler) http.Handler {
-	allowed := map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true}
 	listenHost, _, _ := net.SplitHostPort(s.listenAddr)
-	anyHost := listenHost == "" || net.ParseIP(listenHost).IsUnspecified() // -addr :8080 or 0.0.0.0: the user opted into every name
-	allowed[strings.ToLower(listenHost)] = true
+	listenHost = strings.ToLower(listenHost)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
-		if !anyHost && !allowed[strings.ToLower(strings.Trim(host, "[]"))] {
-			http.Error(w, "unknown host", http.StatusMisdirectedRequest)
+		host = strings.ToLower(strings.Trim(host, "[]"))
+		if net.ParseIP(host) == nil && host != "localhost" && (listenHost == "" || host != listenHost) {
+			refuse(w, r, http.StatusMisdirectedRequest, "Unknown host "+r.Host+": open sona through localhost, an IP address, or the host given in -addr.")
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// IsLoopbackAddr reports whether a listen address like "127.0.0.1:8080" only
+// accepts connections from this machine. ":8080" and "0.0.0.0:8080" do not.
+func IsLoopbackAddr(addr string) bool {
+	host, _, _ := net.SplitHostPort(addr)
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }
 
 // The page loads its script and style from /static only, so the policy needs
@@ -125,9 +140,14 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 // Serve runs h on ln until ctx ends, then shuts down: no new connections, and
-// requests already running get up to 10 seconds to finish.
+// requests already running get up to 10 seconds to finish. Their contexts come
+// from ctx, so one waiting on SonarQube is cancelled instead of holding up exit.
 func Serve(ctx context.Context, ln net.Listener, h http.Handler) error {
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	select {

@@ -39,8 +39,9 @@ Usage:
 
 Environment: SONAR_HOST_URL, SONAR_TOKEN, SONAR_PROJECT_KEY (optional when
 .scannerwork/report-task.txt exists). Run "sona <command> -h" for flags.
-Data goes to stdout, status to stderr. Ctrl+C stops cleanly (exit 130); press it
-again to quit at once. In the TUI, q or Ctrl+C quits.
+Data goes to stdout, status to stderr. Ctrl+C stops list/export/ci cleanly
+(exit 130; press it again to quit at once) and shuts sona web down (exit 0).
+In the TUI, q or Ctrl+C quits.
 `
 
 func main() {
@@ -107,16 +108,15 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 
 	// load is the one way every command reads SonarQube.
 	load := func(ctx context.Context) (core.Result, error) { return c.Load(ctx, project, *taskFile, *wait) }
+	// a fetch may wait for the analysis, then reads issues and gate
+	newStore := func() *store.Store { return store.New(load, *wait+time.Minute) }
 
 	var err error
 	switch cmd {
-	case "tui", "web":
-		st := store.New(load, *wait+time.Minute) // a fetch may wait for the analysis, then reads issues and gate
-		if cmd == "tui" {
-			err = runTUI(ctx, st, c.Host)
-		} else {
-			err = serveWeb(ctx, st, c.Host, *addr, stderr)
-		}
+	case "tui":
+		err = runTUI(ctx, newStore(), c.Host)
+	case "web":
+		err = serveWeb(ctx, newStore(), c.Host, *addr, stderr)
 	default:
 		var r core.Result
 		if r, err = load(ctx); err == nil {
@@ -223,14 +223,9 @@ func serveWeb(ctx context.Context, st *store.Store, sonarHost, addr string, stde
 		host = "localhost" // a clickable URL for "all interfaces"
 	}
 	fmt.Fprintf(stderr, "sona web: http://%s\n", net.JoinHostPort(host, port))
-	if asked, _, _ := net.SplitHostPort(addr); !isLoopback(asked) {
-		fmt.Fprintf(stderr, "sona web: warning: listening on %s; anyone who can reach it can read your issues\n", addr)
+	if !web.IsLoopbackAddr(addr) {
+		fmt.Fprintf(stderr, "sona web: warning: listening on %s; anyone on your network who can reach it can read your issues (open it by IP address or the host in -addr)\n", addr)
 	}
 	go st.Refresh(ctx) // warm the cache so the first page is quick
 	return web.Serve(ctx, ln, web.New(st, sonarHost, addr).Handler())
-}
-
-func isLoopback(host string) bool {
-	ip := net.ParseIP(host)
-	return host == "localhost" || ip != nil && ip.IsLoopback()
 }

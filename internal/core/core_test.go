@@ -234,11 +234,8 @@ func TestFilterApply(t *testing.T) {
 	}
 }
 
-func TestFilterValues(t *testing.T) {
-	if got := (Filter{Severity: Major, Query: "a b"}).Values().Encode(); got != "q=a+b&severity=MAJOR" {
+func TestDashboardURL(t *testing.T) {
+	if got := DashboardURL("http://sq", "com.acme:app"); got != "http://sq/dashboard?id=com.acme%3Aapp" {
 		t.Errorf("got %s", got)
-	}
-	if got := (Filter{}).Values().Encode(); got != "" {
-		t.Errorf("empty filter should give no query string, got %s", got)
 	}
 }
