@@ -7,12 +7,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"sonarqube-view/internal/core"
+	"sonarqube-view/internal/sonar"
 	"sonarqube-view/internal/store"
 )
 
@@ -33,7 +35,7 @@ func newFixture(t *testing.T, r core.Result, err error) *fixture {
 		f.fetches.Add(1)
 		return r, err
 	}, time.Second)
-	f.h = New(st, "http://sq", "127.0.0.1:8080").Handler()
+	f.h = New(st, sonar.New("http://sq", ""), "127.0.0.1:8080").Handler()
 	return f
 }
 
@@ -78,6 +80,74 @@ func TestFullPage(t *testing.T) {
 	if !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe") {
 		t.Errorf("CSP = %q", csp)
 	}
+}
+
+func TestIssueDetail(t *testing.T) {
+	calls := make(chan string, 10)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls <- r.URL.Path + " " + r.URL.Query().Get("key")
+		if token, _, _ := r.BasicAuth(); token != "test-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/rules/show":
+			if r.URL.Query().Get("key") == "go:legacy" {
+				io.WriteString(w, `{"rule":{"name":"Legacy rule","htmlDesc":"<p>Project description</p>"}}`)
+				return
+			}
+			io.WriteString(w, `{"rule":{"name":"Rule title","descriptionSections":[{"content":"<p x-init=\"bad\">Use <code>safe</code> values.</p>"}]}}`)
+		case "/api/sources/raw":
+			if r.URL.Query().Get("key") == "proj:internal/api.go" {
+				http.Error(w, "private upstream response", http.StatusForbidden)
+				return
+			}
+			for n := 1; n <= 14; n++ {
+				io.WriteString(w, "sample line "+strconv.Itoa(n)+" <tag>\r\n")
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	result := twoIssues
+	result.Issues = append(result.Issues, core.Issue{Key: "K3", Rule: "go:legacy", Component: "proj"})
+	st := store.New(func(context.Context) (core.Result, error) { return result, nil }, time.Second)
+	f := &fixture{h: New(st, sonar.New(upstream.URL, "test-token"), "127.0.0.1:8080").Handler()}
+	f.do(t, "GET", "/", nil)
+	if rec := f.do(t, "GET", "/issues/unknown/detail", nil); rec.Code != http.StatusNotFound || len(calls) != 0 {
+		t.Fatalf("unknown key: status %d and %d upstream calls", rec.Code, len(calls))
+	}
+	rec := f.do(t, "GET", "/issues/K1/detail", nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("detail status %d, headers %v", rec.Code, rec.Header())
+	}
+	body := rec.Body.String()
+	mustContain(t, body, "Rule title", "Use <code>safe</code> values.", "config/db.go:7", "sample line 2 &lt;tag&gt;", "sample line 12 &lt;tag&gt;")
+	for _, forbidden := range []string{"x-init", "<tag>", "sample line 1 &", "sample line 13 &", "test-token"} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("detail contains %q", forbidden)
+		}
+	}
+	if len(calls) != 2 {
+		t.Fatalf("want two upstream calls, got %d", len(calls))
+	}
+	got := map[string]bool{<-calls: true, <-calls: true}
+	if !got["/api/rules/show go:S2068"] || !got["/api/sources/raw proj:config/db.go"] {
+		t.Errorf("upstream calls: %v", got)
+	}
+	partial := f.do(t, "GET", "/issues/K2/detail", nil)
+	if partial.Code != http.StatusOK || strings.Contains(partial.Body.String(), "private upstream response") {
+		t.Fatalf("partial detail: %d %s", partial.Code, partial.Body.String())
+	}
+	mustContain(t, partial.Body.String(), "Rule title", "Source code unavailable")
+	<-calls
+	<-calls
+	project := f.do(t, "GET", "/issues/K3/detail", nil)
+	if project.Code != http.StatusOK || len(calls) != 1 || <-calls != "/api/rules/show go:legacy" {
+		t.Fatalf("project-level issue should only look up its rule: status %d", project.Code)
+	}
+	mustContain(t, project.Body.String(), "Project description", "This issue has no source line.")
 }
 
 // htmx asks for a partial and gets only the results fragment; the same URL
@@ -273,7 +343,7 @@ func TestHostGuardOnAllInterfaces(t *testing.T) {
 		req := httptest.NewRequest("GET", "/", nil)
 		req.Host = c.host
 		rec := httptest.NewRecorder()
-		New(st, "http://sq", c.listen).Handler().ServeHTTP(rec, req)
+		New(st, sonar.New("http://sq", ""), c.listen).Handler().ServeHTTP(rec, req)
 		if rec.Code != c.want {
 			t.Errorf("listen %s, Host %s: status %d want %d", c.listen, c.host, rec.Code, c.want)
 		}
@@ -386,9 +456,9 @@ func TestRestartInvalidatesTags(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	before := New(st, "http://sq", "127.0.0.1:8080").Handler()
+	before := New(st, sonar.New("http://sq", ""), "127.0.0.1:8080").Handler()
 	tag := get(before, map[string]string{"HX-Request-Type": "partial"}).Header().Get("HX-PTag")
-	after := New(st, "http://sq", "127.0.0.1:8080").Handler() // a new sona process
+	after := New(st, sonar.New("http://sq", ""), "127.0.0.1:8080").Handler() // a new sona process
 	if rec := get(after, poll(tag)); rec.Code != 200 {
 		t.Fatalf("poll across a restart: status %d", rec.Code)
 	}

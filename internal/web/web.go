@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"sonarqube-view/internal/core"
+	"sonarqube-view/internal/sonar"
 	"sonarqube-view/internal/store"
 )
 
@@ -23,15 +24,16 @@ import (
 var staticFiles embed.FS
 
 type Server struct {
-	st                    *store.Store
-	sonarHost, listenAddr string
-	epoch                 string // differs per process, so poll tags from an older run never match
+	st         *store.Store
+	sonar      *sonar.Client
+	listenAddr string
+	epoch      string // differs per process, so poll tags from an older run never match
 }
 
 // New serves st. listenAddr is the address sona listens on; its host is the
 // only non-loopback Host header the server answers.
-func New(st *store.Store, sonarHost, listenAddr string) *Server {
-	return &Server{st: st, sonarHost: sonarHost, listenAddr: listenAddr, epoch: rand.Text()}
+func New(st *store.Store, client *sonar.Client, listenAddr string) *Server {
+	return &Server{st: st, sonar: client, listenAddr: listenAddr, epoch: rand.Text()}
 }
 
 type view struct {
@@ -78,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 	mux.HandleFunc("GET /{$}", s.issues)
 	mux.HandleFunc("GET /issues", s.issues)
+	mux.HandleFunc("GET /issues/{key}/detail", s.issueDetail)
 	mux.HandleFunc("POST /refresh", s.refresh)
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +113,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 func (s *Server) render(w http.ResponseWriter, r *http.Request, snap core.Snapshot) {
 	r.ParseForm() // a malformed query just yields no filter
 	f := core.ParseFilter(r.Form)
-	v := view{Snap: snap, Filter: f, Shown: f.Apply(snap.Result.Project, snap.Result.Issues), SonarHost: s.sonarHost, Tag: core.PollTag(s.epoch, snap, f)}
+	v := view{Snap: snap, Filter: f, Shown: f.Apply(snap.Result.Project, snap.Result.Issues), SonarHost: s.sonar.Host, Tag: core.PollTag(s.epoch, snap, f)}
 	w.Header().Add("Vary", "HX-Request-Type, HX-Source, HX-PTag")
 	w.Header().Set("HX-PTag", v.Tag)
 	// Only #results polls. hx-ptag also stores tags on the form and the Reload

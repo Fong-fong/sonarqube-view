@@ -18,8 +18,10 @@ templ page(v view) {
 			<link rel="stylesheet" href="/static/app.css"/>
 			<script src="/static/htmx.min.js" defer></script>
 			<script src="/static/hx-ptag.min.js" defer></script>
+			<script src="/static/issue-detail.js" defer></script>
+			<script src="/static/alpine-csp.min.js" defer></script>
 		</head>
-		<body class="mx-auto max-w-7xl p-6 font-sans text-sm text-slate-900">
+		<body x-data="issueDrawer" class="mx-auto max-w-7xl p-6 font-sans text-sm text-slate-900">
 			<h1 class="mb-4 text-2xl font-bold">{ v.title() }</h1>
 			<form id="filters" class="mb-4 flex flex-wrap items-end gap-4" action="/issues" method="get" hx-get="/issues" hx-target="#results" hx-push-url="true" hx-sync="this:replace" hx-trigger="change, input changed delay:300ms from:#q, submit">
 				<label class="flex flex-col gap-1 font-semibold">
@@ -41,6 +43,7 @@ templ page(v view) {
 			<main id="results" hx-get="/issues" hx-include="#filters" hx-trigger="every 30s" hx-sync="#filters:drop" hx-ptag={ v.Tag }>
 				@results(v)
 			</main>
+			@drawer()
 		</body>
 	</html>
 }
@@ -94,7 +97,10 @@ templ results(v view) {
 						<td class={ tdClass }>{ is.Type }</td>
 						<td class={ tdClass }><code class="text-xs">{ report.Loc(v.Snap.Result.Project, is) }</code></td>
 						<td class={ tdClass }><a class="text-blue-700 underline" href={ templ.SafeURL(core.IssueURL(v.SonarHost, v.Snap.Result.Project, is.Key)) }>{ is.Message }</a></td>
-						<td class={ tdClass }><code class="text-xs">{ is.Rule }</code></td>
+						<td class={ tdClass }>
+							<code class="text-xs">{ is.Rule }</code>
+							<button type="button" x-cloak x-on:click="openIssue" data-detail-url={ detailURL(is.Key) } aria-haspopup="dialog" aria-label={ "Details: " + is.Message } class="ml-2 min-h-6 rounded border border-slate-300 px-2 hover:bg-slate-100">Details</button>
+						</td>
 					</tr>
 				}
 				if len(v.Shown) == 0 {
@@ -103,6 +109,61 @@ templ results(v view) {
 			</tbody>
 		</table>
 	}
+}
+
+templ drawer() {
+	<dialog id="issue-drawer" x-ref="drawer" x-on:close="restoreFocus" hx-sync="this:replace" aria-labelledby="issue-title" class="inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-xl overscroll-contain border-l border-slate-200 bg-white text-slate-900 shadow-xl backdrop:bg-slate-900/30">
+		<div class="sticky top-0 flex items-center justify-between gap-4 border-b border-slate-200 bg-white p-4">
+			<h1 id="issue-title" class="text-lg font-semibold">Issue details</h1>
+			<form method="dialog">
+				<button autofocus class="min-h-6 rounded border border-slate-300 px-3 py-1 hover:bg-slate-100">Close</button>
+			</form>
+		</div>
+		<div x-ref="detail" class="space-y-5 p-4"></div>
+	</dialog>
+}
+
+templ issueDetail(v detailView) {
+	<div class="space-y-2">
+		<p class={ severityClass[v.Issue.Severity] }>{ string(v.Issue.Severity) } · { v.Issue.Type }</p>
+		<h2 class="text-base font-semibold wrap-anywhere">{ v.Issue.Message }</h2>
+		if location := v.Issue.Location(v.Project); location != "" {
+			<div x-data="copyLocation" class="flex flex-wrap items-center gap-2">
+				<label for="issue-location" class="w-full font-semibold">Location</label>
+				<input id="issue-location" x-ref="location" type="text" readonly value={ location } class="min-w-0 flex-1 rounded border border-slate-300 px-2 py-1 font-mono"/>
+				<button type="button" x-on:click="copy" class="min-h-6 rounded border border-slate-300 px-3 py-1 hover:bg-slate-100">Copy location</button>
+				<span role="status" x-text="feedback"></span>
+			</div>
+		} else {
+			<p>{ report.Loc(v.Project, v.Issue) }</p>
+		}
+		<a class="text-blue-700 underline" href={ templ.SafeURL(core.IssueURL(v.SonarHost, v.Project, v.Issue.Key)) }>Open issue in SonarQube</a>
+	</div>
+	<section class="space-y-2">
+		<h2 class="border-b border-slate-200 pb-1 font-semibold">Rule · <code>{ v.Issue.Rule }</code></h2>
+		if v.RuleName != "" {
+			<h3 class="font-semibold">{ v.RuleName }</h3>
+		}
+		if v.Description != "" {
+			<div hx-disable x-ignore class="rule-description wrap-anywhere">@templ.Raw(v.Description)</div>
+		} else {
+			<p class="text-slate-600">Rule description unavailable.</p>
+		}
+	</section>
+	<section class="space-y-2">
+		<h2 id="source-title" class="border-b border-slate-200 pb-1 font-semibold">Source code</h2>
+		if len(v.Source) > 0 {
+			<pre role="region" aria-labelledby="source-title" tabindex="0" class="overflow-x-auto rounded bg-slate-50 p-2 text-xs"><code>
+				for i, line := range v.Source {
+					<span class={ "block", templ.KV("bg-amber-100", v.FirstLine+i == v.Issue.Line) }><span class="mr-3 inline-block w-10 text-right text-slate-600">{ strconv.Itoa(v.FirstLine+i) }</span>{ line }</span>
+				}
+			</code></pre>
+		} else if v.FirstLine > 0 {
+			<p class="text-slate-600">Source code unavailable.</p>
+		} else {
+			<p class="text-slate-600">This issue has no source line.</p>
+		}
+	</section>
 }
 
 // alert is a refusal or error htmx can swap in place of the results.

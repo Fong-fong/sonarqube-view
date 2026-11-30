@@ -117,7 +117,7 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case "tui":
 		err = runTUI(ctx, newStore(), c.Host)
 	case "web":
-		err = serveWeb(ctx, newStore(), c.Host, *addr, *every, stderr)
+		err = serveWeb(ctx, newStore(), c, *addr, *every, stderr)
 	default:
 		var r core.Result
 		if r, err = load(ctx); err == nil {
@@ -214,7 +214,7 @@ func isBrokenPipe(err error) bool {
 }
 
 // serveWeb runs `sona web` until ctx ends (Ctrl+C), then shuts down cleanly.
-func serveWeb(ctx context.Context, st *store.Store, sonarHost, addr string, every time.Duration, stderr io.Writer) error {
+func serveWeb(ctx context.Context, st *store.Store, client *sonar.Client, addr string, every time.Duration, stderr io.Writer) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -225,9 +225,9 @@ func serveWeb(ctx context.Context, st *store.Store, sonarHost, addr string, ever
 	}
 	fmt.Fprintf(stderr, "sona web: http://%s\n", net.JoinHostPort(host, port))
 	if !web.IsLoopbackAddr(addr) {
-		fmt.Fprintf(stderr, "sona web: warning: listening on %s; anyone on your network who can reach it can read your issues (open it by IP address or the host in -addr)\n", addr)
+		fmt.Fprintf(stderr, "sona web: warning: listening on %s; anyone who can reach it can read your issues and source snippets (open it by IP address or the host in -addr)\n", addr)
 	}
 	go st.Refresh(ctx) // warm the cache so the first page is quick
 	go st.RefreshEvery(ctx, every)
-	return web.Serve(ctx, ln, web.New(st, sonarHost, addr).Handler())
+	return web.Serve(ctx, ln, web.New(st, client, addr).Handler())
 }

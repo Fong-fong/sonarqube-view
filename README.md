@@ -17,8 +17,9 @@
 
 ค่าเริ่มต้นเปิดเฉพาะเครื่องตัวเอง (`127.0.0.1`) token ของ SonarQube อยู่ในโปรเซส sona เท่านั้น ไม่ถูกส่งไปที่ browser
 - ตอบเฉพาะ Host ที่เป็น `localhost`/`127.0.0.1`/`::1` หรือ host ใน `-addr` (กัน DNS rebinding) และปฏิเสธ POST ที่มาจากเว็บอื่น (`http.CrossOriginProtection`)
-- CSP แบบเข้ม (`script-src 'self'`) โดย htmx 4.0.2 กับ CSS ฝังอยู่ใน binary ไม่โหลดจาก CDN
-- ถ้าตั้ง `-addr` เป็น address อื่น sona จะเตือน เพราะใครเข้าถึงได้ก็อ่าน issues ได้
+- กด **Details** เพื่อดูคำอธิบาย rule, โค้ดรอบบรรทัดที่พบ issue และคัดลอก `path:line` ปุ่มคัดลอกใช้ได้บน loopback หรือ HTTPS; โค้ดจะแสดงเมื่อ token มีสิทธิ์ **See Source Code**
+- CSP แบบเข้ม (`script-src 'self'`) โดย htmx 4.0.2, Alpine CSP 3.17.5 และ CSS ฝังอยู่ใน binary
+- ถ้าเปิดให้เครื่องอื่นเข้าถึงผ่าน `-addr` คนที่เชื่อมต่อได้จะอ่าน issues และตัวอย่าง source code ได้
 
 ## ใช้กับ pipe
 
@@ -92,3 +93,5 @@ winget install --id TailwindLabs.TailwindCSS --version 4.3.5 --exact
 บน Linux/macOS/CI ใช้ `make tailwind` ซึ่งดาวน์โหลดไฟล์จาก GitHub release ลง `bin/` และตรวจ sha256 ที่ pin ไว้
 
 แก้หน้าเว็บที่ `internal/web/views.templ` แล้วรัน `make generate css` (class ของ Tailwind ที่สร้างแบบ dynamic ต้องเขียนเต็มไว้ใน `web.go` ด้วย) ส่วน `htmx.min.js` (sha256 `fd25ba3f…bc8aabd`) กับ `hx-ptag.min.js` (sha256 `1993b23e…de9ca069`) มาจาก tarball htmx 4.0.2 บน npm ที่ตรวจ integrity แล้ว อยู่ใน `internal/web/static/` พร้อม LICENSE
+
+`internal/web/static/alpine-csp.min.js` (sha256 `48c170c9…8d8e92c36`) ตรงกับ `dist/cdn.min.js` ของ `@alpinejs/csp@3.17.5` จาก npm tarball ที่ตรวจ integrity แล้ว พร้อม `alpine.LICENSE` จาก tag `v3.17.5`

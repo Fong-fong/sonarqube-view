@@ -7,8 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestLoad(t *testing.T) {
@@ -66,6 +69,28 @@ func TestLoadNeedsProject(t *testing.T) {
 	_, err := New("http://unused", "tok").Load(context.Background(), "", filepath.Join(t.TempDir(), "missing.txt"), time.Second)
 	if err == nil {
 		t.Fatal("want error when no project key is known")
+	}
+}
+
+func TestSourceLinesWithLongLines(t *testing.T) {
+	long := strings.Repeat("x", 64*1024-1) + "ก" + strings.Repeat("x", 64*1024)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(long + "\r\nshort line\r\n" + long + "\r\n\r\nlast line"))
+	}))
+	defer srv.Close()
+
+	lines, err := New(srv.URL, "tok").SourceLines(t.Context(), "proj:file.js", 2, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 4 {
+		t.Fatalf("got %d lines, want 4", len(lines))
+	}
+	if !utf8.ValidString(lines[1]) || !strings.HasPrefix(lines[1], strings.Repeat("x", 64)) || len(lines[1]) >= len(long) || !strings.HasSuffix(lines[1], "…") {
+		t.Errorf("expected a truncated long line, got %d bytes", len(lines[1]))
+	}
+	if got := []string{lines[0], lines[2], lines[3]}; !slices.Equal(got, []string{"short line", "", "last line"}) {
+		t.Errorf("unexpected surrounding lines: %q", got)
 	}
 }
 

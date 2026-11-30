@@ -28,21 +28,30 @@ func New(host, token string) *Client {
 }
 
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
-	req, err := http.NewRequestWithContext(ctx, "GET", c.Host+path+"?"+q.Encode(), nil)
-	if err != nil {
-		return err
-	}
-	req.SetBasicAuth(c.Token, "") // token as username works on every SonarQube version
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.getResponse(ctx, path, q)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("GET %s: %s: %s", path, resp.Status, b)
-	}
 	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+func (c *Client) getResponse(ctx context.Context, path string, q url.Values) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", c.Host+path+"?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.SetBasicAuth(c.Token, "") // token as username works on every SonarQube version
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("GET %s: %s: %s", path, resp.Status, b)
+	}
+	return resp, nil
 }
 
 // WaitTask blocks until the background analysis the scanner queued is done,

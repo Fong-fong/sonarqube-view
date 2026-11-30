@@ -2,3 +2,19 @@
 @import "tailwindcss" source(none);
 @source "./views.templ";
 @source "./web.go"; /* severityClass / gateClass spell out their class names */
+
+@layer components {
+  [x-cloak] { display: none; }
+
+  #issue-drawer::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .rule-description :where(p, pre, ul, ol, table, blockquote) { margin-block: 0.5rem; }
+  .rule-description :where(h2, h3, h4, h5, h6) { margin-block-start: 0.75rem; font-weight: 600; }
+  .rule-description ul { list-style: disc; padding-inline-start: 1.5rem; }
+  .rule-description ol { list-style: decimal; padding-inline-start: 1.5rem; }
+  .rule-description pre { overflow-wrap: anywhere; white-space: pre-wrap; background: var(--color-slate-50); padding: 0.5rem; }
+  .rule-description :where(th, td) { padding: 0.25rem; border: 1px solid var(--color-slate-300); }
+}
