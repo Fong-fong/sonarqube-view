@@ -2,9 +2,17 @@
 @import "tailwindcss" source(none);
 @source "./views.templ";
 @source "./web.go"; /* severityClass / gateClass spell out their class names */
+@source "./projects.go"; /* cardBorder / markClass */
 
 @layer components {
   [x-cloak] { display: none; }
+
+  /* Stretched link: the project name link covers its whole card. */
+  /* z-index lifts it above the positioned boxes; the card has no other controls to keep reachable. */
+  .card a.card-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+  .card a.card-link:focus-visible { outline: none; }
+  .card:has(a.card-link:focus-visible) { outline: 2px solid var(--color-blue-700); outline-offset: 2px; }
+  .card:has(a.card-link:hover) { box-shadow: var(--shadow-md); }
 
   #issue-drawer::backdrop {
     overflow: hidden;

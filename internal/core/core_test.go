@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -277,5 +278,28 @@ func TestNextSnapshotGeneration(t *testing.T) {
 	}
 	if PollTag("run1", s1, Filter{}) == PollTag("run1", s2, Filter{}) {
 		t.Error("same-tick refreshes must give different poll tags")
+	}
+}
+
+func TestSelectProjects(t *testing.T) {
+	got := SelectProjects([]Project{
+		{Key: "b", Name: "Same"}, {Key: "a", Name: "Same"}, {Key: "z"}, {Key: ""}, {Key: "b", Name: "Dup"}, {Key: "skip", Name: "Skip"},
+	}, regexp.MustCompile(`^(a|b|z)$`))
+	want := []Project{{Key: "a", Name: "Same"}, {Key: "b", Name: "Same"}, {Key: "z", Name: "z"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestFailingConditions(t *testing.T) {
+	got := FailingConditions(Gate{Conditions: []Condition{
+		{Status: "ERROR", MetricKey: "new_coverage", Comparator: "LT", ActualValue: "40", ErrorThreshold: "80"},
+		{Status: "OK", MetricKey: "new_bugs", Comparator: "GT", ActualValue: "0", ErrorThreshold: "0"},
+		{Status: "ERROR", MetricKey: "new_violations", Comparator: "GT", ActualValue: "3", ErrorThreshold: "0"},
+		{Status: "ERROR", MetricKey: "odd"},
+	}})
+	want := []string{"new_coverage 40 < 80", "new_violations 3 > 0", "odd"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

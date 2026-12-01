@@ -113,3 +113,30 @@ func TestWaitTaskStopsOnCancel(t *testing.T) {
 		t.Fatal("WaitTask ignored cancellation")
 	}
 }
+
+func TestSummaryCountsWithoutLoadingIssues(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/api/issues/search":
+			if q.Get("componentKeys") != "proj" || q.Get("issueStatuses") != "OPEN,CONFIRMED" || q.Get("ps") != "1" || q.Get("facets") != "severities,types" {
+				t.Errorf("bad query: %s", r.URL.RawQuery)
+			}
+			w.Write([]byte(`{"total":7,"paging":{"total":7},"issues":[{"key":"X"}],"facets":[
+				{"property":"severities","values":[{"val":"MAJOR","count":5},{"val":"BLOCKER","count":2}]},
+				{"property":"types","values":[{"val":"BUG","count":3},{"val":"CODE_SMELL","count":4}]}]}`))
+		case "/api/qualitygates/project_status":
+			w.Write([]byte(`{"projectStatus":{"status":"ERROR","conditions":[{"status":"ERROR","metricKey":"new_coverage"}]}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s, err := New(srv.URL, "tok").Summary(context.Background(), "proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Total != 7 || s.Severities["BLOCKER"] != 2 || s.Severities["MAJOR"] != 5 || s.Types["BUG"] != 3 || s.Types["CODE_SMELL"] != 4 || s.Gate.Status != "ERROR" || len(s.Gate.Conditions) != 1 {
+		t.Fatalf("summary = %+v", s)
+	}
+}

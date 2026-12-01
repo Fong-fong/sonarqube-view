@@ -321,13 +321,13 @@ func TestCLIWebDiscoversAndSwitchesProjects(t *testing.T) {
 		return resp.StatusCode, string(body)
 	}
 	status, body := request("GET", "/")
-	for _, want := range []string{"Alpha project", "Beta project", "alpha finding", `name="project"`} {
+	for _, want := range []string{"Alpha project", "Beta project", `href="/issues?project=alpha"`, `href="/issues?project=beta"`} {
 		if status != 200 || !strings.Contains(body, want) {
-			t.Errorf("initial dashboard: status %d, missing %q", status, want)
+			t.Errorf("project overview: status %d, missing %q", status, want)
 		}
 	}
 	if strings.Contains(body, "Other project") {
-		t.Error("project picker includes a project that does not match the regex")
+		t.Error("project overview includes a project that does not match the regex")
 	}
 	for _, target := range []string{"/issues?project=beta", "/issues/shared/detail?project=beta", "/refresh?project=beta"} {
 		method := "GET"

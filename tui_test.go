@@ -3,16 +3,149 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"sonarqube-view/internal/core"
+	"sonarqube-view/internal/sonar"
 	"sonarqube-view/internal/store"
 )
+
+func TestTUIChooseDiscoveredProject(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/components/search":
+			fmt.Fprint(w, `{"paging":{"total":3},"components":[{"key":"beta","name":"Beta"},{"key":"other","name":"Other"},{"key":"alpha","name":"Alpha"}]}`)
+		case "/api/issues/search":
+			if got := r.URL.Query().Get("componentKeys"); got != "beta" {
+				t.Errorf("issues project = %q", got)
+			}
+			fmt.Fprint(w, `{"paging":{"total":0},"issues":[]}`)
+		case "/api/qualitygates/project_status":
+			fmt.Fprint(w, `{"projectStatus":{"status":"OK"}}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "task.txt")
+	if err := os.WriteFile(path, []byte("ceTaskId=unrelated\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var m tea.Model = newTUIModel(t.Context(), sonar.New(srv.URL, "tok"), "", path, time.Second, 0, regexp.MustCompile(`^(alpha|beta)$`))
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = m.Update(m.Init()())
+	view := m.View().Content
+	if !strings.Contains(view, "Alpha") || !strings.Contains(view, "Beta") || strings.Contains(view, "Other") || strings.Index(view, "Alpha") > strings.Index(view, "Beta") {
+		t.Fatalf("unexpected picker: %q", view)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("selection did not load project")
+	}
+	m, _ = m.Update(cmd())
+	if view = m.View().Content; !strings.Contains(view, "beta") || !strings.Contains(view, "gate") {
+		t.Fatalf("unexpected issues view: %q", view)
+	}
+	_, cmd = m.Update(key('r'))
+	if cmd == nil {
+		t.Fatal("refresh did not load project")
+	}
+	m, _ = m.Update(cmd())
+	if !strings.Contains(m.View().Content, "beta") {
+		t.Fatal("refresh lost selected project")
+	}
+}
+
+func TestTUIDirectProjectWaitsForScanner(t *testing.T) {
+	var requests []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		switch r.URL.Path {
+		case "/api/ce/task":
+			fmt.Fprint(w, `{"task":{"status":"SUCCESS"}}`)
+		case "/api/issues/search":
+			if got := r.URL.Query().Get("componentKeys"); got != "explicit" {
+				t.Errorf("project = %q", got)
+			}
+			fmt.Fprint(w, `{"paging":{"total":0},"issues":[]}`)
+		case "/api/qualitygates/project_status":
+			fmt.Fprint(w, `{"projectStatus":{"status":"OK"}}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "task.txt")
+	if err := os.WriteFile(path, []byte("projectKey=scanner\nceTaskId=task\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var m tea.Model = newTUIModel(t.Context(), sonar.New(srv.URL, "tok"), "explicit", path, time.Second, 0, nil)
+	m, _ = m.Update(m.Init()())
+	if !strings.Contains(m.View().Content, "explicit") || len(requests) != 3 || requests[0] != "/api/ce/task" {
+		t.Fatalf("view=%q requests=%v", m.View().Content, requests)
+	}
+}
+
+func TestTUIPickerRetryEmptyAndSafeBoundedView(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		switch calls {
+		case 1:
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		case 2:
+			fmt.Fprint(w, `{"paging":{"total":0},"components":[]}`)
+		default:
+			fmt.Fprint(w, `{"paging":{"total":3},"components":[{"key":"a","name":"A\u001b[31m"},{"key":"b","name":"B"},{"key":"c","name":"C"}]}`)
+		}
+	}))
+	defer srv.Close()
+	var m tea.Model = newTUIModel(t.Context(), sonar.New(srv.URL, "tok"), "", "missing", time.Second, 0, regexp.MustCompile(""))
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 24, Height: 4})
+	m, _ = m.Update(m.Init()())
+	if !strings.Contains(m.View().Content, "retry") {
+		t.Fatal("missing error retry")
+	}
+	m, cmd := m.Update(key('r'))
+	m, _ = m.Update(cmd())
+	if !strings.Contains(m.View().Content, "No projects") {
+		t.Fatal("missing empty state")
+	}
+	m, cmd = m.Update(key('r'))
+	m, _ = m.Update(cmd())
+	view := m.View().Content
+	if strings.Contains(view, "\x1b[31m") || len(strings.Split(view, "\n")) > 4 {
+		t.Fatalf("unsafe or unbounded view: %q", view)
+	}
+	_, cmd = m.Update(key('q'))
+	if cmd == nil {
+		t.Fatal("quit missing")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("q did not quit")
+	}
+}
+
+func TestCLITUIRejectsInvalidDiscoveryRegex(t *testing.T) {
+	env := map[string]string{"SONAR_HOST_URL": "http://localhost", "SONAR_TOKEN": "tok", "SONAR_PROJECT_INCLUDE": "["}
+	code, _, errOut := runSona(t, t.Context(), env, "tui")
+	if code != 2 || !strings.Contains(errOut, "invalid SONAR_PROJECT_INCLUDE") {
+		t.Fatalf("code=%d stderr=%q", code, errOut)
+	}
+}
 
 func key(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
 
@@ -151,5 +284,123 @@ func TestTUIFilterCyclesBackToAll(t *testing.T) {
 	m := tm.(model)
 	if m.filterName() != "ALL" || len(m.shown) != 2 {
 		t.Fatalf("filter %s shows %d issues", m.filterName(), len(m.shown))
+	}
+}
+
+// drain runs cmd and feeds every message it yields back into m, expanding
+// batches. Commands still blocked after 100ms (the dashboard clock) are dropped.
+func drain(t *testing.T, m tea.Model, cmd tea.Cmd) tea.Model {
+	t.Helper()
+	if cmd == nil {
+		return m
+	}
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	var msg tea.Msg
+	select {
+	case msg = <-done:
+	case <-time.After(100 * time.Millisecond):
+		return m
+	}
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			m = drain(t, m, c)
+		}
+		return m
+	}
+	m, next := m.Update(msg)
+	return drain(t, m, next)
+}
+
+func TestTUIDashboardCardsAndBack(t *testing.T) {
+	alphaBugs := 3
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/api/components/search":
+			fmt.Fprint(w, `{"paging":{"total":2},"components":[{"key":"beta","name":"Beta"},{"key":"alpha","name":"Alpha"}]}`)
+		case "/api/issues/search":
+			switch {
+			case q.Get("facets") == "":
+				fmt.Fprint(w, `{"paging":{"total":0},"issues":[]}`)
+			case q.Get("componentKeys") == "alpha":
+				fmt.Fprintf(w, `{"total":%d,"facets":[{"property":"severities","values":[{"val":"CRITICAL","count":%d}]},{"property":"types","values":[{"val":"BUG","count":%d}]}]}`, alphaBugs, alphaBugs, alphaBugs)
+			default:
+				fmt.Fprint(w, `{"total":0,"facets":[]}`)
+			}
+		case "/api/qualitygates/project_status":
+			if q.Get("projectKey") == "alpha" {
+				fmt.Fprint(w, `{"projectStatus":{"status":"ERROR","conditions":[{"status":"ERROR","metricKey":"new_coverage","comparator":"LT","errorThreshold":"80","actualValue":"40"}]}}`)
+				return
+			}
+			fmt.Fprint(w, `{"projectStatus":{"status":"OK"}}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	var m tea.Model = newTUIModel(t.Context(), sonar.New(srv.URL, "tok"), "", "missing", time.Second, time.Minute, regexp.MustCompile(""))
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = drain(t, m, m.Init())
+	view := m.View().Content
+	for _, want := range []string{"Alpha", "Beta", "ERROR", "new_coverage 40 < 80", "bug 3", "critical 3", "OK", "╭ gate", "╭ type", "╭ severity", "updated"} {
+		if !strings.Contains(ansi.Strip(view), want) {
+			t.Fatalf("dashboard lacks %q:\n%s", want, ansi.Strip(view))
+		}
+	}
+	if lines := strings.Count(view, "\n") + 1; lines > 1+2*6+1 { // head, two 6-line cards, help
+		t.Fatalf("cards too tall: %d lines\n%s", lines, ansi.Strip(view))
+	}
+
+	m, _ = m.Update(key('f'))
+	if view = m.View().Content; strings.Contains(view, "Beta") || !strings.Contains(view, "Alpha") {
+		t.Fatalf("f did not hide the passing project:\n%s", ansi.Strip(view))
+	}
+	m, _ = m.Update(key('f'))
+	if !strings.Contains(m.View().Content, "Beta") {
+		t.Fatal("second f did not show passing projects again")
+	}
+
+	alphaBugs = 5
+	m, cmd := m.Update(tickMsg{at: time.Now().Add(30 * time.Second)})
+	if m = drain(t, m, cmd); strings.Contains(ansi.Strip(m.View().Content), "bug 5") {
+		t.Fatal("refreshed before -every elapsed")
+	}
+	m, cmd = m.Update(tickMsg{at: time.Now().Add(2 * time.Minute)})
+	if m = drain(t, m, cmd); !strings.Contains(ansi.Strip(m.View().Content), "bug 5") {
+		t.Fatalf("tick after -every did not refresh:\n%s", ansi.Strip(m.View().Content))
+	}
+
+	m, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = drain(t, m, cmd)
+	if view = m.View().Content; !strings.Contains(view, "alpha") || !strings.Contains(view, "gate") || strings.Contains(view, "Beta") {
+		t.Fatalf("enter did not open alpha:\n%s", view)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if view = m.View().Content; !strings.Contains(view, "Beta") || !strings.Contains(view, "new_coverage") {
+		t.Fatalf("esc did not return to the dashboard:\n%s", view)
+	}
+	// The clock that ran before the issue view opened was replaced; its ticks
+	// must not start rounds, or every esc would add another clock.
+	if _, cmd = m.Update(tickMsg{gen: 0, at: time.Now().Add(time.Hour)}); cmd != nil {
+		t.Fatal("a tick from the replaced clock was acted on")
+	}
+}
+
+// Issue text comes from source code anyone with commit access controls; an
+// ESC byte in it must not reach the terminal as a command (OSC 52 writes the clipboard).
+func TestTUIStripsTerminalControlFromIssues(t *testing.T) {
+	evil := core.Result{Project: "proj", Gate: core.Gate{Status: "OK"}, Issues: []core.Issue{
+		{Key: "K1", Rule: "go:\x1b]0;rule\x07S1", Severity: "BLOCKER", Type: "BUG", Component: "proj:a\x1b[2J.go", Line: 3, Message: "boom\x1b]52;c;cHduZWQ=\x07"},
+	}}
+	var tm tea.Model = newModel(context.Background(), fakeStore(evil, nil), "http://sq")
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 200, Height: 30})
+	tm, _ = tm.Update(snapshotMsg{Result: evil, At: time.Now()})
+	if v := tm.View().Content; strings.ContainsAny(v, "\x07") || strings.Contains(v, "\x1b]") || strings.Contains(v, "\x1b[2J") {
+		t.Fatalf("control sequence reached the view: %q", v)
+	}
+	tm, _ = tm.Update(snapshotMsg{Result: evil, At: time.Now(), Err: errors.New("GET: 500: \x1b]52;c;eA==\x07")})
+	if v := tm.View().Content; strings.ContainsAny(v, "\x07") || strings.Contains(v, "\x1b]") {
+		t.Fatalf("control sequence in the error reached the view: %q", v)
 	}
 }

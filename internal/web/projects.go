@@ -1,11 +1,11 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"net/http"
+	"net/url"
 	"regexp"
-	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,15 +32,12 @@ func NewDashboard(ctx context.Context, client *sonar.Client, addr, defaultProjec
 		defaultProject = sonar.ReadTaskFile(taskFile).ProjectKey
 	}
 	s.projects = make(map[string]*projectState)
-	add := func(project sonar.Project) {
+	if err != nil {
+		list = []sonar.Project{{Key: defaultProject}}
+	}
+	s.projectList = core.SelectProjects(list, include)
+	for _, project := range s.projectList {
 		key := project.Key
-		if key == "" || !include.MatchString(key) || s.projects[key] != nil {
-			return
-		}
-		if project.Name == "" {
-			project.Name = key
-		}
-		s.projectList = append(s.projectList, project)
 		s.projects[key] = &projectState{store: store.New(func(ctx context.Context) (core.Result, error) {
 			task := sonar.ReadTaskFile(taskFile)
 			if task.CETaskID != "" && (task.ProjectKey == key || task.ProjectKey == "" && key == defaultProject) {
@@ -51,15 +48,6 @@ func NewDashboard(ctx context.Context, client *sonar.Client, addr, defaultProjec
 			return client.LoadProject(ctx, key)
 		}, wait+time.Minute)}
 	}
-	for _, project := range list {
-		add(project)
-	}
-	if err != nil {
-		add(sonar.Project{Key: defaultProject})
-	}
-	slices.SortFunc(s.projectList, func(a, b sonar.Project) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key, b.Key))
-	})
 	if s.projects[defaultProject] != nil {
 		s.defaultProject = defaultProject
 	}
@@ -99,4 +87,144 @@ func (s *Server) selectProject(w http.ResponseWriter, r *http.Request) (*store.S
 		}
 	})
 	return project.store, key, true
+}
+
+// card is one project on the overview page.
+type card struct {
+	Project sonar.Project
+	Summary core.Summary
+	Err     error
+}
+
+func (c card) passed() bool { return c.Err == nil && c.Summary.Gate.Status == core.GateOK }
+
+// overview caches the project cards. mu is held through a whole round, so
+// concurrent page loads and polls share one round of SonarQube reads.
+type overview struct {
+	mu    sync.Mutex
+	at    time.Time
+	cards []card
+}
+
+// overviewCards returns the cached cards, re-reading SonarQube when forced or
+// when the cache is older than -every (0 = only when forced).
+func (s *Server) overviewCards(ctx context.Context, force bool) ([]card, time.Time) {
+	o := &s.overview
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !force && !o.at.IsZero() && (s.refreshEvery <= 0 || time.Since(o.at) < s.refreshEvery) {
+		return o.cards, o.at
+	}
+	ctx = context.WithoutCancel(ctx) // one leaving visitor must not fill the shared cache with errors
+	cards := make([]card, len(s.projectList))
+	sem := make(chan struct{}, 4) // a few projects at a time, to go easy on SonarQube
+	var wg sync.WaitGroup
+	for i, p := range s.projectList {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // the lock holds every page load until the slowest project answers
+			defer cancel()
+			sum, err := s.sonar.Summary(ctx, p.Key)
+			cards[i] = card{p, sum, err}
+		})
+	}
+	wg.Wait()
+	o.cards, o.at = cards, time.Now()
+	return cards, o.at
+}
+
+type overviewView struct {
+	Cards          []card // after the hide filter
+	Total, Failing int
+	At             time.Time
+	HidePassed     bool
+	ProjectMessage string
+}
+
+// home is the overview of every project, or the issues page when a project is
+// named or sona serves a single project.
+func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+	if s.projects == nil || r.FormValue("project") != "" {
+		s.issues(w, r)
+		return
+	}
+	cards, at := s.overviewCards(r.Context(), false)
+	v := overviewView{Total: len(cards), At: at, HidePassed: r.FormValue("hide") == "passed", ProjectMessage: s.projectMessage}
+	for _, c := range cards {
+		if c.Err == nil && c.Summary.Gate.Status.Failed() {
+			v.Failing++
+		}
+		if !v.HidePassed || !c.passed() {
+			v.Cards = append(v.Cards, c)
+		}
+	}
+	w.Header().Add("Vary", "HX-Request-Type")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	c := overviewPage(v)
+	if r.Header.Get("HX-Request-Type") == "partial" {
+		c = overviewCardList(v)
+	}
+	c.Render(r.Context(), w)
+}
+
+// reloadOverview re-reads every card, then sends the browser back to the overview.
+func (s *Server) reloadOverview(w http.ResponseWriter, r *http.Request) {
+	if s.projects != nil {
+		s.overviewCards(r.Context(), true)
+	}
+	http.Redirect(w, r, overviewURL(r.FormValue("hide") == "passed"), http.StatusSeeOther)
+}
+
+func projectURL(key string) string { return "/issues?" + url.Values{"project": {key}}.Encode() }
+
+func overviewURL(hidePassed bool) string {
+	if hidePassed {
+		return "/?hide=passed"
+	}
+	return "/"
+}
+
+func reloadURL(hidePassed bool) string {
+	if hidePassed {
+		return "/reload?hide=passed"
+	}
+	return "/reload"
+}
+
+// Tailwind classes spelled out in full so the scanner (input.css @source) finds them.
+func cardBorder(c card) string {
+	switch {
+	case c.Err != nil || c.Summary.Gate.Status.Failed():
+		return "border-red-300"
+	case c.passed():
+		return "border-green-300"
+	default:
+		return "border-slate-200"
+	}
+}
+
+func mark(c card) string {
+	switch {
+	case c.Err != nil:
+		return "!"
+	case c.passed():
+		return "✓"
+	case c.Summary.Gate.Status.Failed():
+		return "✗"
+	default:
+		return "·"
+	}
+}
+
+func markClass(c card) string {
+	if c.passed() {
+		return "mr-1 text-green-700"
+	}
+	return "mr-1 text-red-700"
+}
+
+// severityLabel is "Critical" for CRITICAL.
+func severityLabel(s core.Severity) string {
+	return string(s[:1]) + strings.ToLower(string(s[1:]))
 }

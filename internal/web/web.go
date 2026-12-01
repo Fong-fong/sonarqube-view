@@ -36,6 +36,7 @@ type Server struct {
 	projectList    []sonar.Project
 	defaultProject string
 	projectMessage string
+	overview       overview
 }
 
 // New serves st. listenAddr is the address sona listens on; its host is the
@@ -52,7 +53,7 @@ type view struct {
 	Tag            string // core.PollTag of what this view shows
 	Project        string
 	HasProject     bool
-	ProjectList    []sonar.Project
+	MultiProject   bool // link back to the project overview
 	ProjectMessage string
 }
 
@@ -90,10 +91,11 @@ func (s *Server) Handler() http.Handler {
 	static, _ := fs.Sub(staticFiles, "static")
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
-	mux.HandleFunc("GET /{$}", s.issues)
+	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /issues", s.issues)
 	mux.HandleFunc("GET /issues/{key}/detail", s.issueDetail)
 	mux.HandleFunc("POST /refresh", s.refresh)
+	mux.HandleFunc("POST /reload", s.reloadOverview)
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		refuse(w, r, http.StatusForbidden, "Refused: this request came from another site.")
@@ -142,7 +144,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, project string, 
 	f := core.ParseFilter(r.Form)
 	v := view{Snap: snap, Filter: f, Shown: f.Apply(snap.Result.Project, snap.Result.Issues), SonarHost: s.sonar.Host,
 		Tag: core.PollTag(s.epoch+"\x00"+project, snap, f), Project: project, HasProject: hasProject,
-		ProjectList: s.projectList, ProjectMessage: s.projectMessage}
+		MultiProject: s.projects != nil, ProjectMessage: s.projectMessage}
 	w.Header().Add("Vary", "HX-Request-Type, HX-Source, HX-PTag")
 	w.Header().Set("HX-PTag", v.Tag)
 	// Only #results polls. hx-ptag also stores tags on the form and the Reload

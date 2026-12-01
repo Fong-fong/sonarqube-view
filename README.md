@@ -13,11 +13,15 @@
 
 ทุกคำสั่งรับ `-task-file` (ค่าเริ่มต้น `.scannerwork/report-task.txt`) และ `-wait` (ค่าเริ่มต้น `5m`) ดู flag ทั้งหมดด้วย `sona <command> -h`
 
+## sona tui
+
+ถ้าไม่มี `SONAR_PROJECT_KEY` และไม่มี project key ในไฟล์ scanner, `sona tui` จะดึงรายการโปรเจกต์ที่ User Token เข้าถึงได้จาก SonarQube แล้วกรองด้วย `SONAR_PROJECT_INCLUDE` และแสดงเป็นการ์ดต่อโปรเจกต์: Quality Gate (กับ condition ที่ fail), จำนวน issue แยก type และ severity ใช้ `↑`/`↓` เลือกการ์ดแล้วกด `Enter` เพื่อเปิด issues กด `Esc` กลับหน้ารวม กด `f` ซ่อน/แสดงโปรเจกต์ที่ gate ผ่าน กด `r` โหลดรายการโปรเจกต์ใหม่ ตัวเลขในการ์ดโหลดใหม่เองทุก `-every` (ค่าเริ่มต้น `1m`, `0` = เฉพาะตอนกด `r`) แถบล่างบอกเวลาที่อัปเดตล่าสุด ถ้ามี project key อยู่แล้ว จะเปิดโปรเจกต์นั้นทันทีโดยไม่แสดงตัวเลือก
+
 ## sona web
 
-เลือก **Project** แล้วกด **Open project** เพื่อสลับ dashboard รายการมาจากโปรเจกต์ที่ token มองเห็นใน SonarQube ตอนเริ่ม `sona web` ถ้า `SONAR_PROJECT_KEY` หรือ project key จากไฟล์ scanner อยู่ในรายการ จะใช้เป็นค่าเริ่มต้น ไม่เช่นนั้นจะเปิดโปรเจกต์แรกตามชื่อ ถ้าดึงรายการไม่สำเร็จ ยังเปิดโปรเจกต์ที่กำหนดไว้ได้ URL จำโปรเจกต์ที่เลือก และหน้าเว็บแสดง issues กับ Quality Gate ของโปรเจกต์นั้น
+หน้าแรกเป็นการ์ดต่อโปรเจกต์ที่ token มองเห็นใน SonarQube ตอนเริ่ม `sona web`: Quality Gate (กับ condition ที่ fail), จำนวน issue แยก type และ severity คลิกการ์ดเพื่อเปิด issues ของโปรเจกต์นั้น (`/issues?project=<key>`) แล้วกด **← All projects** กลับ กด **Hide passed projects** เพื่อดูเฉพาะตัวที่ไม่ผ่าน ตัวเลขในการ์ดถูก cache ไว้และอ่านจาก SonarQube ใหม่ทุก `-every` (ค่าเริ่มต้น `5m`) หรือเมื่อกด **Reload from SonarQube** หน้าเว็บ poll ทุก 30 วินาที `/issues` ที่ไม่ระบุ project จะเปิด `SONAR_PROJECT_KEY` หรือ project key จากไฟล์ scanner ถ้าอยู่ในรายการ ไม่เช่นนั้นเปิดโปรเจกต์แรกตามชื่อ ถ้าดึงรายการไม่สำเร็จ ยังเปิดโปรเจกต์ที่กำหนดไว้ได้
 
-ตั้ง `SONAR_PROJECT_INCLUDE` เป็น Go regex เพื่อกรองรายการตาม **project key** (ค่าเริ่มต้นแสดงทั้งหมด) `SONAR_PROJECT_KEY` จะใช้เป็นค่าเริ่มต้นได้เมื่อผ่านตัวกรอง คำสั่งอื่นไม่ใช้ตัวกรองนี้
+ตั้ง `SONAR_PROJECT_INCLUDE` เป็น Go regex เพื่อกรองรายการตาม **project key** (ค่าเริ่มต้นแสดงทั้งหมด) ในเว็บ `SONAR_PROJECT_KEY` จะใช้เป็นค่าเริ่มต้นได้เมื่อผ่านตัวกรอง ตัวกรองนี้ใช้กับรายการโปรเจกต์ในเว็บและ TUI เท่านั้น
 
 ```powershell
 $env:SONAR_PROJECT_INCLUDE = '^developer-(cpc|cpm|ntl|serialize)-.*$'

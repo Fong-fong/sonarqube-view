@@ -3,9 +3,11 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"hash/fnv"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,6 +68,14 @@ type Result struct {
 	Project string
 	Issues  []Issue // sorted BLOCKER first
 	Gate    Gate
+}
+
+// Summary is a project's dashboard card: its gate and open-issue counts.
+type Summary struct {
+	Gate       Gate
+	Total      int
+	Severities map[Severity]int
+	Types      map[string]int // BUG, VULNERABILITY, CODE_SMELL
 }
 
 // FilePath turns "projectKey:src/a.go" into "src/a.go"; "" for project-level issues.
@@ -234,4 +244,39 @@ func PollTag(epoch string, s Snapshot, f Filter) string {
 	h := fnv.New64a()
 	fmt.Fprintf(h, "%s\x00%d\x00%s\x00%s", epoch, s.Gen, f.Severity, f.Query)
 	return strconv.FormatUint(h.Sum64(), 36)
+}
+
+// Project is a SonarQube project as the component search lists it.
+type Project struct {
+	Key  string
+	Name string
+}
+
+// SelectProjects keeps the projects whose key matches include, drops empty and
+// repeated keys, names unnamed projects by key, and sorts by name, then key.
+func SelectProjects(list []Project, include *regexp.Regexp) []Project {
+	var out []Project
+	seen := make(map[string]bool)
+	for _, p := range list {
+		if p.Key == "" || seen[p.Key] || !include.MatchString(p.Key) {
+			continue
+		}
+		seen[p.Key] = true
+		p.Name = cmp.Or(p.Name, p.Key)
+		out = append(out, p)
+	}
+	slices.SortFunc(out, func(a, b Project) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key, b.Key)) })
+	return out
+}
+
+// FailingConditions describes the gate's failing conditions, like "new_coverage 40 < 80".
+func FailingConditions(g Gate) []string {
+	var out []string
+	for _, c := range g.Conditions {
+		if c.Status == string(GateError) {
+			op := map[string]string{"LT": "<", "GT": ">"}[c.Comparator]
+			out = append(out, strings.Join(strings.Fields(c.MetricKey+" "+c.ActualValue+" "+op+" "+c.ErrorThreshold), " "))
+		}
+	}
+	return out
 }

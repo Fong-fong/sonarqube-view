@@ -21,7 +21,6 @@ import (
 	"sonarqube-view/internal/core"
 	"sonarqube-view/internal/report"
 	"sonarqube-view/internal/sonar"
-	"sonarqube-view/internal/store"
 	"sonarqube-view/internal/web"
 )
 
@@ -38,9 +37,10 @@ Usage:
   sona ci       [flags]   write GitLab Code Quality JSON + HTML, exit 1 when the gate fails
   sona version
 
-Environment: SONAR_HOST_URL, SONAR_TOKEN, SONAR_PROJECT_KEY (optional when
-.scannerwork/report-task.txt exists). For web, SONAR_PROJECT_INCLUDE optionally
-filters discovered project keys by regex. Run "sona <command> -h" for flags.
+Environment: SONAR_HOST_URL, SONAR_TOKEN, SONAR_PROJECT_KEY (optional for
+web and tui, or when the scanner task file has a project key).
+SONAR_PROJECT_INCLUDE filters discovered project keys by regex in web and tui.
+Run "sona <command> -h" for flags.
 Data goes to stdout, status to stderr. Ctrl+C stops list/export/ci cleanly
 (exit 130; press it again to quit at once) and shuts sona web down (exit 0).
 In the TUI, q or Ctrl+C quits.
@@ -86,6 +86,8 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case "web":
 		addr = fs.String("addr", "127.0.0.1:8080", "address to listen on; keep 127.0.0.1 unless others should read your issues")
 		every = fs.Duration("every", 5*time.Minute, "re-read SonarQube this often so open pages pick up new analyses (0 = only on Reload)")
+	case "tui":
+		every = fs.Duration("every", time.Minute, "re-read every project's gate and issue counts on the dashboard this often (0 = only on r)")
 	case "list":
 		asJSON = fs.Bool("json", false, "print JSON Lines instead of tab-separated values")
 	case "export":
@@ -109,21 +111,21 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	c := sonar.New(host, token)
 	project := getenv("SONAR_PROJECT_KEY")
 
-	// load is the one way every command reads SonarQube.
+	// load preserves scanner task waiting for commands with a configured project.
 	load := func(ctx context.Context) (core.Result, error) { return c.Load(ctx, project, *taskFile, *wait) }
-	// a fetch may wait for the analysis, then reads issues and gate
-	newStore := func() *store.Store { return store.New(load, *wait+time.Minute) }
-
 	var err error
-	switch cmd {
-	case "tui":
-		err = runTUI(ctx, newStore(), c.Host)
-	case "web":
-		include, compileErr := regexp.Compile(getenv("SONAR_PROJECT_INCLUDE"))
-		if compileErr != nil {
-			fmt.Fprintln(stderr, "sona: invalid SONAR_PROJECT_INCLUDE:", compileErr)
+	var include *regexp.Regexp
+	if cmd == "web" || cmd == "tui" && project == "" && sonar.ReadTaskFile(*taskFile).ProjectKey == "" {
+		include, err = regexp.Compile(getenv("SONAR_PROJECT_INCLUDE"))
+		if err != nil {
+			fmt.Fprintln(stderr, "sona: invalid SONAR_PROJECT_INCLUDE:", err)
 			return 2
 		}
+	}
+	switch cmd {
+	case "tui":
+		err = runTUI(ctx, newTUIModel(ctx, c, project, *taskFile, *wait, *every, include))
+	case "web":
 		err = serveWeb(ctx, c, *addr, project, *taskFile, include, *wait, *every, stderr)
 	default:
 		var r core.Result

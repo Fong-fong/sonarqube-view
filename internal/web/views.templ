@@ -10,40 +10,144 @@ import (
 templ page(v view) {
 	<!DOCTYPE html>
 	<html lang="en">
-		<head>
-			<meta charset="utf-8"/>
-			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<title>{ v.title() }</title>
-			<link rel="icon" href="data:,"/>
-			<link rel="stylesheet" href="/static/app.css"/>
-			<script src="/static/htmx.min.js" defer></script>
-			<script src="/static/hx-ptag.min.js" defer></script>
-			<script src="/static/issue-detail.js" defer></script>
-			<script src="/static/alpine-csp.min.js" defer></script>
-		</head>
+		@head(v.title())
 		<body x-data="issueDrawer" class="mx-auto max-w-7xl p-6 font-sans text-sm text-slate-900">
 			<h1 class="mb-4 text-2xl font-bold">{ v.title() }</h1>
 			if v.ProjectMessage != "" {
 				@alert(v.ProjectMessage)
 			}
-			if len(v.ProjectList) > 0 {
-				<form class="mb-4 flex flex-wrap items-end gap-4" action="/issues" method="get" aria-labelledby="project-label">
-					<div class="flex max-w-full flex-col gap-1 font-semibold">
-						<label id="project-label" for="project">Project</label>
-						<select id="project" name="project" class="max-w-full rounded border border-slate-300 px-2 py-1 font-normal">
-							for _, project := range v.ProjectList {
-								<option value={ project.Key } selected?={ project.Key == v.Project }>{ project.Name }</option>
-							}
-						</select>
-					</div>
-					<button type="submit" class="rounded border border-slate-300 bg-slate-50 px-3 py-1 hover:bg-slate-100">Open project</button>
-				</form>
+			if v.MultiProject {
+				<nav class="mb-4"><a class="text-blue-700 underline" href="/">← All projects</a></nav>
 			}
 			if v.HasProject {
 				@dashboard(v)
 			}
 		</body>
 	</html>
+}
+
+templ head(title string) {
+	<head>
+		<meta charset="utf-8"/>
+		<meta name="viewport" content="width=device-width, initial-scale=1"/>
+		<title>{ title }</title>
+		<link rel="icon" href="data:,"/>
+		<link rel="stylesheet" href="/static/app.css"/>
+		<script src="/static/htmx.min.js" defer></script>
+		<script src="/static/hx-ptag.min.js" defer></script>
+		<script src="/static/issue-detail.js" defer></script>
+		<script src="/static/alpine-csp.min.js" defer></script>
+	</head>
+}
+
+// overviewPage is every project as a card: gate, issue types and severities.
+templ overviewPage(v overviewView) {
+	<!DOCTYPE html>
+	<html lang="en">
+		@head("sona · projects")
+		<body class="mx-auto max-w-7xl bg-slate-50 p-6 font-sans text-sm text-slate-900">
+			<header class="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+				<h1 class="text-2xl font-bold">sona</h1>
+				if v.HidePassed {
+					<a class="text-blue-700 underline" href="/">Show passed projects</a>
+				} else {
+					<a class="text-blue-700 underline" href="/?hide=passed">Hide passed projects</a>
+				}
+				<form method="post" action={ templ.SafeURL(reloadURL(v.HidePassed)) } class="ml-auto">
+					<button type="submit" class="rounded border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100">Reload from SonarQube</button>
+				</form>
+			</header>
+			if v.ProjectMessage != "" {
+				@alert(v.ProjectMessage)
+			}
+			<main id="cards" hx-get={ overviewURL(v.HidePassed) } hx-trigger="every 30s">
+				@overviewCardList(v)
+			</main>
+		</body>
+	</html>
+}
+
+// overviewCardList is what the overview's 30-second poll swaps.
+templ overviewCardList(v overviewView) {
+	<p class="mb-3 text-slate-600" aria-live="polite">
+		{ strconv.Itoa(v.Total) } projects ·
+		<strong class={ templ.KV("text-red-700", v.Failing > 0) }>{ strconv.Itoa(v.Failing) } failing</strong>
+		· updated { v.At.Format("15:04:05") }
+	</p>
+	if len(v.Cards) == 0 && v.Total > 0 {
+		<p class="rounded border border-slate-200 bg-white p-4">All { strconv.Itoa(v.Total) } projects pass the quality gate.</p>
+	}
+	<ul class="grid gap-4" role="list">
+		for _, c := range v.Cards {
+			<li>
+				@projectCard(c)
+			</li>
+		}
+	</ul>
+}
+
+templ projectCard(c card) {
+	<article class={ "card relative rounded-lg border-2 bg-white p-4 shadow-sm", cardBorder(c) }>
+		<header class="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+			<h2 class="text-base font-semibold">
+				<span aria-hidden="true" class={ markClass(c) }>{ mark(c) }</span>
+				<a class="card-link hover:underline" href={ templ.SafeURL(projectURL(c.Project.Key)) }>{ c.Project.Name }</a>
+			</h2>
+			if c.Project.Key != c.Project.Name {
+				<code class="text-xs text-slate-500">{ c.Project.Key }</code>
+			}
+			<p class="ml-auto">
+				if c.Err != nil {
+					<strong class="text-red-700">Could not load</strong>
+				} else {
+					Gate <strong class={ gateClass(c.Summary.Gate.Status) }>{ string(c.Summary.Gate.Status) }</strong>
+					· { strconv.Itoa(c.Summary.Total) } open issues
+				}
+			</p>
+		</header>
+		if c.Err != nil {
+			<p class="text-red-700 wrap-anywhere">{ c.Err.Error() }</p>
+		} else {
+			<div class="grid gap-4 sm:grid-cols-3">
+				@box("Quality gate") {
+					<p><strong class={ gateClass(c.Summary.Gate.Status) }>{ string(c.Summary.Gate.Status) }</strong></p>
+					<ul>
+						for _, f := range core.FailingConditions(c.Summary.Gate) {
+							<li class="wrap-anywhere">{ f }</li>
+						}
+					</ul>
+				}
+				@box("Type") {
+					<dl class="grid grid-cols-[1fr_auto] gap-x-4">
+						@count("Bug", c.Summary.Types["BUG"], "")
+						@count("Vulnerability", c.Summary.Types["VULNERABILITY"], "")
+						@count("Code smell", c.Summary.Types["CODE_SMELL"], "")
+					</dl>
+				}
+				@box("Severity") {
+					<dl class="grid grid-cols-[1fr_auto_1fr_auto] gap-x-4">
+						for _, sev := range core.Severities {
+							@count(severityLabel(sev), c.Summary.Severities[sev], severityClass[sev])
+						}
+					</dl>
+				}
+			</div>
+		}
+	</article>
+}
+
+// box is a bordered section with its title set into the top border.
+templ box(title string) {
+	<section class="relative rounded border border-slate-300 px-3 pt-3 pb-2">
+		<h3 class="absolute -top-2.5 left-2 bg-white px-1 text-xs font-semibold tracking-wide text-slate-600 uppercase">{ title }</h3>
+		{ children... }
+	</section>
+}
+
+// count is one label and number in a box; zero is muted.
+templ count(label string, n int, class string) {
+	<dt class={ templ.KV("text-slate-500", n == 0) }>{ label }</dt>
+	<dd class={ "text-right tabular-nums", templ.KV(class, n > 0), templ.KV("text-slate-500", n == 0), templ.KV("font-semibold", n > 0) }>{ strconv.Itoa(n) }</dd>
 }
 
 templ dashboard(v view) {
