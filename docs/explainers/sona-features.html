@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>sona — สรุปฟีเจอร์</title>
+  <meta name="description" content="สรุปคำสั่งและฟีเจอร์ของ sona สำหรับดู issues และ Quality Gate จาก SonarQube Community">
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f3f5fa;
+      --ink: #18243d;
+      --muted: #475675;
+      --accent: #453aac;
+      --line: #ced5e5;
+      --hero: #222657;
+      font: 1rem/1.7 system-ui, "Leelawadee UI", Tahoma, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); }
+    .wrap { width: min(68rem, 100% - 2rem); margin-inline: auto; }
+    header { background: var(--hero); color: white; padding-block: clamp(2rem, 7vw, 5rem) 2rem; }
+    header p { max-inline-size: 56ch; color: #e1e5fb; }
+    h1, h2, h3, p { margin-block: 0; }
+    h1 { font-size: clamp(2rem, 5vw, 3.8rem); line-height: 1.22; margin-block-end: .75rem; }
+    h2 { font-size: 1.6rem; margin-block-end: .8rem; }
+    h3 { font-size: 1.15rem; }
+    code, kbd { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+    nav ul { display: flex; flex-wrap: wrap; gap: .35rem 1.2rem; padding: 0; margin: 1.5rem 0 0; list-style: none; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    header a { color: white; display: inline-block; padding-block: .2rem; }
+    a:focus-visible, summary:focus-visible { outline: .16rem solid currentColor; outline-offset: .2rem; }
+    main { padding-block: 2rem 3rem; }
+    main section + section { margin-block-start: 2.5rem; }
+    .commands { list-style: none; margin: 0; padding: 0; border-block-start: 1px solid var(--line); }
+    .commands li { display: grid; grid-template-columns: minmax(9rem, 1fr) 3fr; gap: .2rem 1.4rem; padding-block: .85rem; border-block-end: 1px solid var(--line); }
+    .commands h3 { color: var(--accent); }
+    .detail { padding: 1.25rem; background: white; border-inline-start: .3rem solid var(--accent); border-radius: .35rem; }
+    .detail ul, .setup ul { margin-block: .3rem 0; padding-inline-start: 1.5rem; }
+    li + li { margin-block-start: .2rem; }
+    .commands li + li { margin-block-start: 0; }
+    details { margin-block-start: 1rem; }
+    summary { width: fit-content; cursor: pointer; color: var(--accent); font-weight: 650; }
+    details p { margin-block-start: .35rem; color: var(--muted); }
+    footer { padding-block: 1.2rem 2rem; border-block-start: 1px solid var(--line); }
+    @media (max-width: 36rem) {
+      .commands li { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>ฟีเจอร์ของ <code>sona</code></h1>
+      <p>ดู issue ที่ยังเปิดอยู่และผล Quality Gate จาก SonarQube Community ผ่านเว็บหรือเทอร์มินัล แล้วส่งผลต่อให้สคริปต์ ผู้ช่วย AI หรือ GitLab CI ได้จากโปรแกรมเดียว</p>
+      <nav aria-label="สารบัญ">
+        <ul role="list">
+          <li><a href="#commands">เลือกคำสั่ง</a></li>
+          <li><a href="#web">ดูฟีเจอร์หน้าเว็บ</a></li>
+          <li><a href="#setup">เริ่มใช้งาน</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="commands">
+      <h2>เลือกคำสั่งตามงาน</h2>
+      <ul class="commands" role="list">
+        <li><h3><code>sona web</code></h3><p>เปิด dashboard ที่ <code>http://127.0.0.1:8080</code> เพื่อค้นหา กรอง severity และดูรายละเอียด issue</p></li>
+        <li><h3><code>sona tui</code></h3><p>ไล่ดู issue ในเทอร์มินัล: <kbd>↑</kbd>/<kbd>↓</kbd> เลื่อน, <kbd>s</kbd> กรอง severity, <kbd>e</kbd> export, <kbd>r</kbd> โหลดใหม่, <kbd>q</kbd> ออก</p></li>
+        <li><h3><code>sona list</code></h3><p>ส่ง issue หนึ่งรายการต่อบรรทัดไปยัง stdout เป็น TSV หรือใช้ <code>-json</code> เพื่อส่ง JSON Lines ต่อให้ <code>jq</code></p></li>
+        <li><h3><code>sona export</code></h3><p>สร้าง <code>sonar-issues.md</code> เป็น checklist แยกตามไฟล์ ใช้ <code>-o -</code> เมื่อต้องการส่ง Markdown ออก stdout</p></li>
+        <li><h3><code>sona ci</code></h3><p>สร้าง <code>gl-code-quality-report.json</code> และ <code>index.html</code> ใน <code>sonar-report/</code> คืน exit code <code>1</code> เมื่อ Quality Gate เป็น <code>ERROR</code> ปิดพฤติกรรมนี้ได้ด้วย <code>-fail-on-gate=false</code></p></li>
+        <li><h3><code>sona version</code></h3><p>แสดงเวอร์ชันของ binary</p></li>
+      </ul>
+    </section>
+    <section id="web" class="detail">
+      <h2>ดู issue ใน <code>sona web</code></h2>
+      <ul>
+        <li><strong>หาสิ่งที่ต้องแก้:</strong> กรอง severity หรือค้นหาจากข้อความ รหัส rule และพาธไฟล์ ตัวกรองอยู่ใน URL จึงเก็บลิงก์ไว้เปิดซ้ำได้</li>
+        <li><strong>ดูบริบทของ issue:</strong> กด <strong>Details</strong> เพื่ออ่านคำอธิบาย rule และดูโค้ดรอบบรรทัดที่พบปัญหาเมื่อ token มีสิทธิ์ <strong>See Source Code</strong> คัดลอก <code>path:line</code> ผ่านปุ่มหรือเลือกข้อความในช่อง <strong>Location</strong> เองได้</li>
+        <li><strong>ตามผลล่าสุด:</strong> หน้าเว็บเช็กข้อมูลทุก 30 วินาที ส่วน sona ดึงจาก SonarQube ทุก 5 นาทีโดยค่าเริ่มต้น กด <strong>Reload from SonarQube</strong> เพื่อดึงทันที</li>
+      </ul>
+      <details>
+        <summary>การเปิดให้เครื่องอื่นเข้าถึง</summary>
+        <p>ค่าเริ่มต้นเปิดเฉพาะเครื่องตัวเอง และ token อยู่ในโปรเซส sona ถ้าเปลี่ยน <code>-addr</code> ให้เครื่องอื่นเชื่อมต่อได้ ผู้ที่เข้าถึงหน้าเว็บจะอ่าน issue และตัวอย่าง source code ได้ ปุ่มคัดลอกต้องใช้ loopback หรือ HTTPS</p>
+      </details>
+    </section>
+    <section id="setup" class="setup">
+      <h2>เริ่มใช้งาน</h2>
+      <p>เลือก binary สำหรับ Windows, macOS หรือ Linux แล้วตั้งค่า SonarQube:</p>
+      <ul>
+        <li><code>SONAR_HOST_URL</code> — URL ของ SonarQube</li>
+        <li><code>SONAR_TOKEN</code> — user token</li>
+        <li><code>SONAR_PROJECT_KEY</code> — project key; เว้นได้ถ้าไฟล์ <code>.scannerwork/report-task.txt</code> ระบุไว้</li>
+      </ul>
+      <p>ถ้ามีไฟล์จาก scanner อยู่ sona จะรอให้ SonarQube วิเคราะห์เสร็จก่อนอ่านผล ใช้ <code>sona &lt;command&gt; -h</code> เพื่อดูตัวเลือกของแต่ละคำสั่ง</p>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <a href="../../README.md">รายละเอียดใน README</a>
+      · <a href="../../examples/gitlab-ci.yml">ตัวอย่าง GitLab CI</a>
+    </div>
+  </footer>
+</body>
+</html>

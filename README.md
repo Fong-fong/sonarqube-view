@@ -108,3 +108,7 @@ winget install --id TailwindLabs.TailwindCSS --version 4.3.5 --exact
 แก้หน้าเว็บที่ `internal/web/views.templ` แล้วรัน `make generate css` (class ของ Tailwind ที่สร้างแบบ dynamic ต้องเขียนเต็มไว้ใน `web.go` ด้วย) ส่วน `htmx.min.js` (sha256 `fd25ba3f…bc8aabd`) กับ `hx-ptag.min.js` (sha256 `1993b23e…de9ca069`) มาจาก tarball htmx 4.0.2 บน npm ที่ตรวจ integrity แล้ว อยู่ใน `internal/web/static/` พร้อม LICENSE
 
 `internal/web/static/alpine-csp.min.js` (sha256 `48c170c9…8d8e92c36`) ตรงกับ `dist/cdn.min.js` ของ `@alpinejs/csp@3.17.5` จาก npm tarball ที่ตรวจ integrity แล้ว พร้อม `alpine.LICENSE` จาก tag `v3.17.5`
+
+## License
+
+MIT ดูที่ [LICENSE](LICENSE)
