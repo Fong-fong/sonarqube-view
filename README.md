@@ -97,6 +97,8 @@ sona export
 
 รันจาก root ของ repo ที่จะแก้ แล้วบอก AI ว่า "แก้ issues ใน sonar-issues.md ทีละไฟล์ แล้วติ๊ก checkbox" path ในไฟล์อ้างจาก root ของโปรเจกต์ใน SonarQube (ถ้าตั้ง `sonar.projectBaseDir` เป็น subfolder ให้รันจาก folder นั้น)
 
+ถ้าใช้ Claude Code ให้ copy [skills/sona](skills/sona) ไปไว้ที่ `~/.claude/skills/sona` แล้ว agent จะรู้วิธีใช้ sona และขั้นตอนแก้ issues เอง
+
 ## GitLab CI
 
 **ใช้ sona ในโปรเจกต์อื่น:** ดู [examples/gitlab-ci.yml](examples/gitlab-ci.yml) GitLab Free แสดง Code Quality ใน MR widget ได้ ส่วน inline annotation ใน diff ต้องใช้ tier ที่สูงกว่า
