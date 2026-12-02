@@ -11,7 +11,13 @@ description: Read SonarQube issues and Quality Gate status with the `sona` CLI, 
 
 1. `sona version` runs. If not found, point the user to the release page of `Fong-fong/sonarqube-view` and stop.
 2. `SONAR_HOST_URL` and `SONAR_TOKEN` are set. Ask the user for them; never print the token or write it to a file.
-3. The project is known: `SONAR_PROJECT_KEY` is set, or `.scannerwork/report-task.txt` exists in the working directory. Otherwise ask for the project key.
+3. The project is known: `SONAR_PROJECT_KEY` is set, or `.scannerwork/report-task.txt` exists in the working directory. Otherwise list the projects the token can see:
+
+   ```bash
+   curl -s -u "$SONAR_TOKEN:" "$SONAR_HOST_URL/api/components/search?qualifiers=TRK&ps=500" | jq -r '.components[] | "\(.key)\t\(.name)"'
+   ```
+
+   Pick the keys that match the current repo's directory name or git remote, and ask the user to choose one (show the whole list when nothing matches). Pass the choice inline for this session, `SONAR_PROJECT_KEY=<key> sona list`, and leave the user's environment unchanged.
 
 Done when `sona list | head -1` prints an issue or nothing, with exit 0.
 
