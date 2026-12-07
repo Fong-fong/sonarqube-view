@@ -24,6 +24,8 @@ import (
 func TestTUIChooseDiscoveredProject(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/server/version":
+			fmt.Fprint(w, "10.6.0.92116")
 		case "/api/components/search":
 			fmt.Fprint(w, `{"paging":{"total":3},"components":[{"key":"beta","name":"Beta"},{"key":"other","name":"Other"},{"key":"alpha","name":"Alpha"}]}`)
 		case "/api/issues/search":
@@ -74,6 +76,8 @@ func TestTUIDirectProjectWaitsForScanner(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests = append(requests, r.URL.Path)
 		switch r.URL.Path {
+		case "/api/server/version":
+			fmt.Fprint(w, "10.6.0.92116")
 		case "/api/ce/task":
 			fmt.Fprint(w, `{"task":{"status":"SUCCESS"}}`)
 		case "/api/issues/search":
@@ -94,7 +98,7 @@ func TestTUIDirectProjectWaitsForScanner(t *testing.T) {
 	}
 	var m tea.Model = newTUIModel(t.Context(), sonar.New(srv.URL, "tok"), "explicit", path, time.Second, 0, nil)
 	m, _ = m.Update(m.Init()())
-	if !strings.Contains(m.View().Content, "explicit") || len(requests) != 3 || requests[0] != "/api/ce/task" {
+	if !strings.Contains(m.View().Content, "explicit") || len(requests) != 4 || requests[0] != "/api/ce/task" {
 		t.Fatalf("view=%q requests=%v", m.View().Content, requests)
 	}
 }
@@ -317,6 +321,8 @@ func TestTUIDashboardCardsAndBack(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		switch r.URL.Path {
+		case "/api/server/version":
+			fmt.Fprint(w, "10.6.0.92116")
 		case "/api/components/search":
 			fmt.Fprint(w, `{"paging":{"total":2},"components":[{"key":"beta","name":"Beta"},{"key":"alpha","name":"Alpha"}]}`)
 		case "/api/issues/search":
@@ -402,5 +408,22 @@ func TestTUIStripsTerminalControlFromIssues(t *testing.T) {
 	tm, _ = tm.Update(snapshotMsg{Result: evil, At: time.Now(), Err: errors.New("GET: 500: \x1b]52;c;eA==\x07")})
 	if v := tm.View().Content; strings.ContainsAny(v, "\x07") || strings.Contains(v, "\x1b]") {
 		t.Fatalf("control sequence in the error reached the view: %q", v)
+	}
+}
+
+// A summary read started before r re-listed the projects must not land in
+// the new round: it would count against the wrong round or bring back a card.
+func TestTUIDropsSummaryFromEarlierRound(t *testing.T) {
+	m := pickerModel{ctx: context.Background(), include: regexp.MustCompile(""), width: 120, height: 30,
+		cards: map[string]card{}, sem: make(chan struct{}, 4), round: 2, pending: 1,
+		projects: []sonar.Project{{Key: "a", Name: "A"}}}
+	tm, _ := m.Update(summaryMsg{round: 1, key: "gone", summary: core.Summary{Gate: core.Gate{Status: core.GateError}}})
+	got := tm.(pickerModel)
+	if _, ok := got.cards["gone"]; ok || got.pending != 1 {
+		t.Fatalf("stale summary applied: cards=%v pending=%d", got.cards, got.pending)
+	}
+	tm, _ = got.Update(summaryMsg{round: 2, key: "a", summary: core.Summary{Gate: core.Gate{Status: core.GateOK}}})
+	if got = tm.(pickerModel); !got.cards["a"].loaded || got.pending != 0 || got.refreshed.IsZero() {
+		t.Fatalf("current summary not applied: %+v", got)
 	}
 }

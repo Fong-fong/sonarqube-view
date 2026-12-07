@@ -227,11 +227,12 @@ func (m pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	case summaryMsg:
+		if msg.round != m.round {
+			return m, nil // from before r re-listed the projects: the current round reads them again
+		}
 		m.cards[msg.key] = card{msg.summary, msg.err, true}
-		if msg.round == m.round {
-			if m.pending--; m.pending == 0 {
-				m.refreshed = time.Now()
-			}
+		if m.pending--; m.pending == 0 {
+			m.refreshed = time.Now()
 		}
 		return m, nil
 	case tickMsg:
