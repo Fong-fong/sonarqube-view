@@ -21,6 +21,8 @@ func newOverview(t *testing.T) (*fixture, *atomic.Int32) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		switch r.URL.Path {
+		case "/api/server/version":
+			fmt.Fprint(w, "10.6.0.92116")
 		case "/api/components/search":
 			fmt.Fprint(w, `{"paging":{"total":2},"components":[{"key":"beta","name":"Beta"},{"key":"alpha","name":"Alpha"}]}`)
 		case "/api/issues/search":

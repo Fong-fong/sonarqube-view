@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"sonarqube-view/internal/core"
@@ -21,6 +22,9 @@ type Client struct {
 	Host, Token string
 	HTTP        *http.Client
 	PollEvery   time.Duration // how often WaitTask asks about the analysis
+
+	versionMu sync.Mutex
+	version   *core.Version // nil until read
 }
 
 func New(host, token string) *Client {
@@ -54,6 +58,27 @@ func (c *Client) getResponse(ctx context.Context, path string, q url.Values) (*h
 	return resp, nil
 }
 
+// Version reads the server's version once and remembers it. A server that
+// will not say gives the zero Version, which sona treats as current.
+func (c *Client) Version(ctx context.Context) core.Version {
+	c.versionMu.Lock()
+	defer c.versionMu.Unlock()
+	if c.version != nil {
+		return *c.version
+	}
+	var v core.Version
+	resp, err := c.getResponse(ctx, "/api/server/version", url.Values{})
+	if err == nil {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
+		resp.Body.Close()
+		v = core.ParseVersion(string(b))
+	}
+	if ctx.Err() == nil { // a cancelled read says nothing about the server: ask again next time
+		c.version = &v
+	}
+	return v
+}
+
 // WaitTask blocks until the background analysis the scanner queued is done,
 // so the issues we read are from this pipeline's scan, not the previous one.
 func (c *Client) WaitTask(ctx context.Context, id string, timeout time.Duration) error {
@@ -85,6 +110,7 @@ func (c *Client) WaitTask(ctx context.Context, id string, timeout time.Duration)
 // Issues returns the project's open issues, sorted BLOCKER first.
 func (c *Client) Issues(ctx context.Context, project string) ([]core.Issue, error) {
 	var all []core.Issue
+	param, value := core.OpenIssueFilter(c.Version(ctx))
 	for p := 1; ; p++ {
 		var r struct {
 			Paging struct {
@@ -92,13 +118,13 @@ func (c *Client) Issues(ctx context.Context, project string) ([]core.Issue, erro
 			} `json:"paging"`
 			Issues []core.Issue `json:"issues"`
 		}
-		// issueStatuses replaces resolved/resolutions, deprecated since 10.4
-		q := url.Values{"componentKeys": {project}, "issueStatuses": {"OPEN,CONFIRMED"}, "ps": {"500"}, "p": {strconv.Itoa(p)}}
+		q := url.Values{"componentKeys": {project}, param: {value}, "ps": {"500"}, "p": {strconv.Itoa(p)}}
 		if err := c.get(ctx, "/api/issues/search", q, &r); err != nil {
 			return nil, err
 		}
 		all = append(all, r.Issues...)
 		if !core.MorePages(len(all), len(r.Issues), r.Paging.Total) {
+			core.FillFromImpacts(all)
 			return core.SortBySeverity(all), nil
 		}
 	}
