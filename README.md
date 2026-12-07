@@ -1,149 +1,207 @@
-# sona (sonarqube-view)
+# sona
 
-ดู issues ที่ยังเปิดอยู่และ Quality Gate จาก SonarQube Community ผ่าน Web API ด้วย binary ตัวเดียว ใช้ได้ทั้ง Windows, macOS และ Linux
+**English** · [ภาษาไทย](README.th.md)
 
-| คำสั่ง | ได้อะไร |
+sona shows the open issues and the quality gate of your SonarQube projects in a terminal, on a local web page, in CI, or as a checklist an AI coding agent can work through. It is a single binary for Windows, macOS and Linux, and talks to SonarQube only through its Web API.
+
+It works with SonarQube Server and SonarQube Community Build. It handles both servers older than 10.4 and the newer issue model, where severity and type are replaced by "impacts".
+
+| Command | What you get |
 |---|---|
-| `sona tui` | ตาราง issues ใน terminal: `↑/↓` เลื่อน, `s` กรอง severity, `e` export, `r` reload, `q` ออก |
-| `sona web [-addr 127.0.0.1:8080] [-every 5m]` | หน้าเว็บแสดง issues กรองตาม severity และค้นหาจาก message, rule หรือไฟล์ได้ (URL เปลี่ยนตาม filter จึงแชร์ลิงก์ได้) |
-| `sona list [-json]` | issue ละบรรทัด คั่นด้วย tab: severity, type, `path:line`, rule, message (ไม่มี header) หรือ JSON Lines สำหรับ `jq` |
-| `sona export [-o sonar-issues.md]` | checklist Markdown จัดกลุ่มตามไฟล์ (`path:line`, severity, rule, ลิงก์) สำหรับส่งให้ AI แก้ ใช้ `-o -` เพื่อเขียนออก stdout |
-| `sona ci [-out sonar-report] [-fail-on-gate=false]` | สร้าง `gl-code-quality-report.json` กับ `index.html` และ exit 1 ถ้า gate เป็น `ERROR` |
-| `sona version` | แสดงเวอร์ชัน |
+| `sona tui` | An interactive table of issues in the terminal, or a dashboard of every project |
+| `sona web` | A local web page with project cards, issue filters, search and rule details |
+| `sona list` | One issue per line (TSV) or JSON Lines, for `grep`, `awk` and `jq` |
+| `sona export` | A Markdown checklist grouped by file, for an AI agent to fix |
+| `sona ci` | GitLab Code Quality JSON plus an HTML report; exits 1 when the gate fails |
+| `sona version` | The version |
 
-ทุกคำสั่งรับ `-task-file` (ค่าเริ่มต้น `.scannerwork/report-task.txt`) และ `-wait` (ค่าเริ่มต้น `5m`) ดู flag ทั้งหมดด้วย `sona <command> -h`
+## Quick start
+
+1. Create a user token in SonarQube (**My Account → Security**). It needs **Browse** on the projects you want to see, and **See Source Code** if you want code snippets in `sona web`.
+2. Set the environment:
+
+   ```bash
+   # macOS / Linux (bash, zsh)
+   export SONAR_HOST_URL="https://sonar.example.com"
+   export SONAR_TOKEN="<token>"
+   ```
+
+   ```powershell
+   # Windows PowerShell
+   $env:SONAR_HOST_URL = "https://sonar.example.com"
+   $env:SONAR_TOKEN = "<token>"
+   ```
+
+3. Run `sona tui` or `sona web`. Without a project key, both start with a dashboard of every project the token can see.
+
+## Install
+
+### Run from source (always the latest code)
+
+You need [Go](https://go.dev/dl/) 1.27 or newer (`brew install go` on macOS).
+
+```bash
+git clone https://github.com/Fong-fong/sonarqube-view.git
+cd sonarqube-view
+go run . tui        # or: go run . web, go run . list, ...
+```
+
+`go run` compiles on every run, so you get each `git pull` immediately without a build step. To use it from any directory, add this function to `~/.zshrc` or `~/.bashrc`. It rebuilds only when the code changed (Go caches the build) and runs in your current directory, so `.scannerwork/` and exported files land where you expect:
+
+```bash
+sona() { go -C /path/to/sonarqube-view build -o "$HOME/.cache/sona-dev" . && "$HOME/.cache/sona-dev" "$@"; }
+```
+
+### Build a binary
+
+```bash
+make build          # writes bin/sona
+```
+
+### Download a release
+
+Pick the file for your machine from the release page:
+
+| Machine | File |
+|---|---|
+| Windows | `sona-<ver>-windows-amd64.exe` (or `arm64`) |
+| macOS Apple Silicon / Intel | `sona-<ver>-darwin-arm64` / `sona-<ver>-darwin-amd64` |
+| Linux | `sona-<ver>-linux-amd64` (or `arm64`) |
+
+Rename it to `sona` (`sona.exe` on Windows) and put it on your `PATH`. On macOS and Linux, run `chmod +x sona` first. The macOS binaries are not signed, so if Gatekeeper blocks one, run `xattr -d com.apple.quarantine sona`. `SHA256SUMS` lists the checksums.
+
+## Configuration
+
+| Variable | Meaning |
+|---|---|
+| `SONAR_HOST_URL` | Your SonarQube, e.g. `https://sonar.example.com` |
+| `SONAR_TOKEN` | A user token |
+| `SONAR_PROJECT_KEY` | The project to open. Optional: without it, sona reads `.scannerwork/report-task.txt`, and `tui`/`web` show every project |
+| `SONAR_PROJECT_INCLUDE` | Optional Go regex that filters the project list by **project key** |
+
+If `.scannerwork/report-task.txt` exists (you just ran `sonar-scanner`), sona waits for the server to finish that analysis, so you see the results of this scan and not the previous one.
+
+Every command accepts `-task-file` (default `.scannerwork/report-task.txt`) and `-wait` (default `5m`). See all flags with `sona <command> -h`.
 
 ## sona tui
 
-ถ้าไม่ได้ระบุ project key (ทั้งใน `SONAR_PROJECT_KEY` และไฟล์ของ scanner) `sona tui` จะแสดงการ์ดของทุกโปรเจกต์ที่ token เข้าถึงได้ (กรองด้วย `SONAR_PROJECT_INCLUDE`) แต่ละการ์ดบอก Quality Gate พร้อม condition ที่ไม่ผ่าน และจำนวน issue แยกตาม type และ severity
+With a project key, the TUI opens that project's issues:
 
-| ปุ่ม | ทำอะไร |
+| Key | Action |
 |---|---|
-| `↑`/`↓`, `Enter` | เลือกการ์ดแล้วเปิด issues |
-| `Esc` | กลับหน้ารวม |
-| `f` | ซ่อน/แสดงโปรเจกต์ที่ gate ผ่าน |
-| `r` | โหลดรายการโปรเจกต์ใหม่ |
+| `↑`/`↓` | Move |
+| `s` | Cycle the severity filter |
+| `e` | Export `sonar-issues.md` |
+| `r` | Reload |
+| `q` | Quit |
 
-ตัวเลขในการ์ดโหลดใหม่ทุก `-every` (ค่าเริ่มต้น `1m`, `0` = โหลดเฉพาะตอนกด `r`) แถบล่างบอกเวลาที่อัปเดตล่าสุด ถ้าระบุ project key ไว้ จะเปิดโปรเจกต์นั้นทันที
+Without one, it shows a card for each project: the quality gate with its failing conditions, and issue counts by type and severity.
+
+| Key | Action |
+|---|---|
+| `↑`/`↓`, `Enter` | Pick a card and open its issues |
+| `Esc` | Back to the dashboard |
+| `f` | Hide or show projects whose gate passed |
+| `r` | Reload the project list |
+
+The cards refresh every `-every` (default `1m`; `0` refreshes only on `r`). The issue list refreshes only when you press `r`.
 
 ## sona web
 
-หน้าแรกเป็นการ์ดของโปรเจกต์ที่ token เข้าถึงได้ หน้าตาเหมือนใน TUI คลิกการ์ดเพื่อเปิด issues (`/issues?project=<key>`) กด **← All projects** เพื่อกลับ และกด **Hide passed projects** เพื่อดูเฉพาะโปรเจกต์ที่ไม่ผ่าน
-
-- sona เก็บ cache ไว้และดึงจาก SonarQube ใหม่ทุก `-every` (ค่าเริ่มต้น `5m`, `0` = เฉพาะตอนกด **Reload from SonarQube**)
-- หน้าเว็บ poll ทุก 30 วินาที ถ้าข้อมูลไม่เปลี่ยนจะได้ 304
-- `/issues` ที่ไม่ระบุ project จะเปิด `SONAR_PROJECT_KEY` หรือ project key จากไฟล์ของ scanner ถ้าไม่มี จะเปิดโปรเจกต์แรกตามลำดับชื่อ ถ้าดึงรายการโปรเจกต์ไม่สำเร็จ ก็ยังเปิดโปรเจกต์ที่ระบุไว้ได้
-- กด Ctrl+C เพื่อปิด server (exit 0)
-
-ตั้ง `SONAR_PROJECT_INCLUDE` เป็น Go regex เพื่อกรองโปรเจกต์ตาม **project key** (ค่าเริ่มต้นแสดงทั้งหมด) ใช้กับรายการโปรเจกต์ทั้งในเว็บและ TUI
-
-```powershell
-$env:SONAR_PROJECT_INCLUDE = '^team-(api|web)-.*$'
-sona web
+```bash
+sona web                          # http://127.0.0.1:8080
+sona web -addr 127.0.0.1:9000 -every 10m
 ```
 
-### ความปลอดภัย
+The front page shows the same project cards as the TUI. Click a card to see its issues (`/issues?project=<key>`), where you can filter by severity and search by message, rule or file. The URL follows the filters, so you can share a link. **Details** shows the rule description and the code around the issue.
 
-- ค่าเริ่มต้นเปิดให้เข้าได้จากเครื่องตัวเองเท่านั้น (`127.0.0.1`) token ของ SonarQube อยู่ในโปรเซส sona และไม่ถูกส่งไปที่ browser
-- รับเฉพาะ Host ที่เป็น `localhost`, `127.0.0.1`, `::1` หรือ host ใน `-addr` (กัน DNS rebinding) และปฏิเสธ POST ที่มาจากเว็บอื่น (`http.CrossOriginProtection`)
-- CSP แบบเข้ม (`script-src 'self'`) โดย htmx 4.0.2, Alpine CSP 3.17.5 และ CSS ฝังอยู่ใน binary
-- ถ้าเปิดให้เครื่องอื่นเข้าผ่าน `-addr` ทุกคนที่เชื่อมต่อได้จะอ่าน issues และ source code ที่แสดงในหน้า Details ได้
+- sona caches the data and reads SonarQube again every `-every` (default `5m`; `0` reads only when you press **Reload from SonarQube**).
+- The page polls every 30 seconds and gets `304 Not Modified` when nothing changed.
+- The project list is read when sona starts. Restart it to see projects created later.
+- Ctrl+C stops the server (exit 0).
 
-กด **Details** เพื่อดูคำอธิบาย rule และโค้ดรอบบรรทัดที่พบ issue รวมถึงคัดลอก `path:line` ปุ่มคัดลอกใช้ได้บน loopback หรือ HTTPS ส่วนโค้ดจะแสดงเมื่อ token มีสิทธิ์ **See Source Code**
-
-## ใช้กับ pipe
-
-ข้อมูลออก stdout ส่วนสถานะและ error ออก stderr จึงต่อกับคำสั่ง unix ได้เลย:
+To show only some projects:
 
 ```bash
-sona list | grep BLOCKER | wc -l                 # นับ BLOCKER
-sona list | cut -f1 | sort | uniq -c             # นับตาม severity
-sona list | awk -F'\t' '$3 ~ /^internal\//'      # เฉพาะไฟล์ใต้ internal/
+SONAR_PROJECT_INCLUDE='^team-(api|web)-.*$' sona web
+```
+
+### Security
+
+- By default sona listens only on `127.0.0.1`. The SonarQube token stays in the sona process and never reaches the browser.
+- sona accepts only the Host `localhost`, `127.0.0.1`, `::1` or the host in `-addr` (against DNS rebinding), and rejects cross-site POSTs.
+- The page runs under a strict CSP (`script-src 'self'`). htmx, Alpine and the CSS are embedded in the binary; nothing loads from a CDN.
+- If you expose sona to other machines with `-addr`, everyone who can connect can read the issues and the source code shown under **Details**.
+
+## Pipes and scripts
+
+Data goes to stdout and status messages to stderr, so sona fits into shell pipelines:
+
+```bash
+sona list | grep BLOCKER | wc -l                 # count BLOCKER issues
+sona list | cut -f1 | sort | uniq -c             # count by severity
+sona list | awk -F'\t' '$3 ~ /^internal\//'      # only files under internal/
 sona list -json | jq -r 'select(.severity=="BLOCKER") | .url'
 sona export -o - | less
 ```
 
-Ctrl+C (หรือ SIGTERM) ยกเลิก request ที่ค้างอยู่แล้วจบด้วย exit code 130 กดครั้งที่สองจะหยุดทันที ไฟล์ report เขียนลงไฟล์ชั่วคราวก่อนแล้วค่อย rename จึงไม่มีไฟล์ที่เขียนค้างครึ่งทาง
+`sona list` columns are severity, type, `path:line`, rule and message, with no header.
 
-Exit code: `0` สำเร็จ, `1` error หรือ gate ไม่ผ่าน (`sona ci`), `2` ใช้คำสั่งหรือ flag ผิด, `130` ถูกยกเลิก
+Ctrl+C (or SIGTERM) cancels pending requests and exits with code 130; a second Ctrl+C quits at once. Reports are written to a temporary file and renamed into place, so an interrupted run never leaves a half-written file.
 
-## ติดตั้ง
+Exit codes: `0` success, `1` error or failed gate (`sona ci`), `2` bad command or flag, `130` cancelled.
 
-ดาวน์โหลดไฟล์ที่ตรงกับเครื่องจากหน้า release (หรือจาก `dist/` ถ้า build เอง):
+## Fixing issues with an AI agent
 
-| เครื่อง | ไฟล์ |
-|---|---|
-| Windows | `sona-<ver>-windows-amd64.exe` (หรือ `arm64`) |
-| macOS Apple Silicon / Intel | `sona-<ver>-darwin-arm64` / `sona-<ver>-darwin-amd64` |
-| Linux | `sona-<ver>-linux-amd64` (หรือ `arm64`) |
-
-เปลี่ยนชื่อเป็น `sona` (`sona.exe` บน Windows) แล้ววางไว้ใน `PATH` บน macOS/Linux ต้อง `chmod +x sona` ก่อน ถ้า macOS Gatekeeper บล็อก ให้รัน `xattr -d com.apple.quarantine sona` (binary ยังไม่ได้ sign) ตรวจความถูกต้องของไฟล์ได้จาก `SHA256SUMS`
-
-## Environment
-
-- `SONAR_HOST_URL`: เช่น `https://sonar.example.com`
-- `SONAR_TOKEN`: user token
-- `SONAR_PROJECT_KEY`: ถ้าไม่ตั้ง จะอ่านจาก `.scannerwork/report-task.txt`
-- `SONAR_PROJECT_INCLUDE`: Go regex สำหรับกรองรายการโปรเจกต์ (ไม่บังคับ)
-
-ถ้ามี `.scannerwork/report-task.txt` (รัน sonar-scanner ไปแล้ว) sona จะรอให้ server วิเคราะห์เสร็จก่อน เพื่อให้ได้ผลจากการ scan รอบล่าสุด
-
-## ให้ AI แก้ issues
-
-```powershell
-$env:SONAR_HOST_URL="https://sonar.example.com"; $env:SONAR_TOKEN="<token>"; $env:SONAR_PROJECT_KEY="my-project"
-sona export
+```bash
+export SONAR_PROJECT_KEY="my-project"
+sona export                       # writes sonar-issues.md
 ```
 
-รันจาก root ของ repo ที่จะแก้ แล้วบอก AI ว่า "แก้ issues ใน sonar-issues.md ทีละไฟล์ แล้วติ๊ก checkbox" path ในไฟล์อ้างจาก root ของโปรเจกต์ใน SonarQube (ถ้าตั้ง `sonar.projectBaseDir` เป็น subfolder ให้รันจาก folder นั้น)
+Run it from the root of the repository you want to fix, then ask your agent to "fix the issues in sonar-issues.md one file at a time and tick each checkbox". Paths are relative to the project root in SonarQube. If you set `sonar.projectBaseDir` to a subfolder, run sona from that folder.
 
-ถ้าใช้ Claude Code ให้ copy [skills/sona](skills/sona) ไปไว้ที่ `~/.claude/skills/sona` แล้ว agent จะรู้วิธีใช้ sona และขั้นตอนแก้ issues เอง
+For Claude Code, copy [skills/sona](skills/sona) to `~/.claude/skills/sona`. The agent then knows how to use sona and how to work through the issues.
 
 ## GitLab CI
 
-**ใช้ sona ในโปรเจกต์อื่น:** ดู [examples/gitlab-ci.yml](examples/gitlab-ci.yml) GitLab Free แสดง Code Quality ใน MR widget ได้ ส่วน inline annotation ใน diff ต้องใช้ tier ที่สูงกว่า
+See [examples/gitlab-ci.yml](examples/gitlab-ci.yml). `sona ci` writes `gl-code-quality-report.json` and `index.html` into `-out` (default `sonar-report`) and fails the job when the gate is `ERROR` (turn that off with `-fail-on-gate=false`). GitLab Free shows Code Quality in the merge request widget. Inline annotations in the diff need a higher tier.
 
-**CI ของ repo นี้** ([.gitlab-ci.yml](.gitlab-ci.yml), image `golang:1.27`):
-- `test`: `go vet` และ `go test -race`
-- `check-generated`: `make tailwind check-generated` ตรวจว่า `*_templ.go` และ `app.css` ที่ commit ตรงกับที่ build ใหม่
-- `release` (เฉพาะ tag): `make release` แล้วเก็บ `dist/` เป็น artifact
+## Development
 
-## พัฒนา
+The `Makefile` is for development only. Run `make` to list the targets:
 
-`Makefile` ใช้เฉพาะตอนพัฒนา รัน `make` เพื่อดู target ทั้งหมด:
-
-| Target | ทำอะไร |
+| Target | What it does |
 |---|---|
-| `test`, `vet` | รัน test และ `go vet` |
-| `build` | build ได้ `bin/sona` |
-| `tui` | รัน TUI จาก source |
-| `generate` | สร้าง `*_templ.go` ใหม่ |
-| `css` | build `internal/web/static/app.css` ด้วย Tailwind |
-| `check-generated` | ตรวจว่าไฟล์ที่ generate ตรงกับที่ commit (ใช้ใน CI) |
-| `dev` | live reload ทั้ง Go, templ และ CSS ที่ http://localhost:7331 |
-| `release` | cross-compile ทุก OS ลง `dist/` พร้อม `SHA256SUMS` |
-| `clean` | ลบไฟล์ที่ build |
+| `test`, `vet` | Run the tests and `go vet` |
+| `build` | Build `bin/sona` |
+| `tui` | Run the TUI from source |
+| `generate` | Regenerate `*_templ.go` from the `.templ` views |
+| `css` | Build `internal/web/static/app.css` with Tailwind |
+| `check-generated` | Check that generated files match what is committed (used in CI) |
+| `dev` | Live reload of Go, templ and CSS at http://localhost:7331 |
+| `release` | Cross-compile every platform into `dist/` with `SHA256SUMS` |
+| `clean` | Remove build output |
 
-ต้องใช้ Tailwind CSS 4.3.5 เท่านั้น เพื่อให้ `app.css` ออกมาตรงกับที่ commit ทุก byte บน Windows ติดตั้งด้วย:
+The web views live in `internal/web/views.templ`. After editing them, run `make generate css`. Tailwind classes that are built dynamically must also appear in full in `web.go`.
+
+`app.css` must rebuild byte for byte, so only Tailwind CSS 4.3.5 is used. On Linux, macOS and CI, `make tailwind` downloads it into `bin/` and checks its pinned sha256 (macOS already has `make`, `curl` and `shasum`). On Windows:
 
 ```powershell
 winget install --id TailwindLabs.TailwindCSS --version 4.3.5 --exact
 ```
 
-บน Linux/macOS/CI ใช้ `make tailwind` ซึ่งดาวน์โหลดจาก GitHub release ลง `bin/` และตรวจ sha256 ที่ pin ไว้
+This repository's own CI ([.gitlab-ci.yml](.gitlab-ci.yml)) runs `go vet` and `go test -race`, checks the generated files, and builds the release on tags.
 
-แก้หน้าเว็บที่ `internal/web/views.templ` แล้วรัน `make generate css` (class ของ Tailwind ที่ประกอบแบบ dynamic ต้องเขียนชื่อเต็มไว้ใน `web.go` ด้วย)
+### Vendored JavaScript
 
-### ไฟล์ JavaScript ที่ vendor ไว้
+The files live in `internal/web/static/` with their licenses. Each comes from an npm tarball whose integrity was checked:
 
-อยู่ใน `internal/web/static/` พร้อม LICENSE ของแต่ละตัว ทุกไฟล์มาจาก npm tarball ที่ตรวจ integrity แล้ว:
-
-| ไฟล์ | ที่มา | sha256 |
+| File | Source | sha256 |
 |---|---|---|
 | `htmx.min.js` | `htmx.org@4.0.2` | `fd25ba3f…bc8aabd` |
 | `hx-ptag.min.js` | `htmx.org@4.0.2` | `1993b23e…de9ca069` |
-| `alpine-csp.min.js` | `dist/cdn.min.js` ของ `@alpinejs/csp@3.17.5` (LICENSE จาก tag `v3.17.5`) | `48c170c9…8d8e92c36` |
+| `alpine-csp.min.js` | `dist/cdn.min.js` from `@alpinejs/csp@3.17.5` (LICENSE from tag `v3.17.5`) | `48c170c9…8d8e92c36` |
 
 ## License
 
-MIT ดูที่ [LICENSE](LICENSE)
+MIT. See [LICENSE](LICENSE).
