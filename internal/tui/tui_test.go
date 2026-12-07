@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"context"
@@ -16,9 +16,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"sonarqube-view/internal/core"
-	"sonarqube-view/internal/sonar"
-	"sonarqube-view/internal/store"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/report"
+	"github.com/Fong-fong/sonarqube-view/internal/sonar"
+	"github.com/Fong-fong/sonarqube-view/internal/store"
 )
 
 func TestTUIChooseDiscoveredProject(t *testing.T) {
@@ -45,7 +46,7 @@ func TestTUIChooseDiscoveredProject(t *testing.T) {
 	if err := os.WriteFile(path, []byte("ceTaskId=unrelated\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	var m tea.Model = newTUIModel(t.Context(), sonar.New(srv.URL, "tok"), "", path, time.Second, 0, regexp.MustCompile(`^(alpha|beta)$`))
+	var m tea.Model = New(t.Context(), sonar.New(srv.URL, "tok"), "", path, time.Second, 0, regexp.MustCompile(`^(alpha|beta)$`))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = m.Update(m.Init()())
 	view := m.View().Content
@@ -96,7 +97,7 @@ func TestTUIDirectProjectWaitsForScanner(t *testing.T) {
 	if err := os.WriteFile(path, []byte("projectKey=scanner\nceTaskId=task\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	var m tea.Model = newTUIModel(t.Context(), sonar.New(srv.URL, "tok"), "explicit", path, time.Second, 0, nil)
+	var m tea.Model = New(t.Context(), sonar.New(srv.URL, "tok"), "explicit", path, time.Second, 0, nil)
 	m, _ = m.Update(m.Init()())
 	if !strings.Contains(m.View().Content, "explicit") || len(requests) != 4 || requests[0] != "/api/ce/task" {
 		t.Fatalf("view=%q requests=%v", m.View().Content, requests)
@@ -117,7 +118,7 @@ func TestTUIPickerRetryEmptyAndSafeBoundedView(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	var m tea.Model = newTUIModel(t.Context(), sonar.New(srv.URL, "tok"), "", "missing", time.Second, 0, regexp.MustCompile(""))
+	var m tea.Model = New(t.Context(), sonar.New(srv.URL, "tok"), "", "missing", time.Second, 0, regexp.MustCompile(""))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 24, Height: 4})
 	m, _ = m.Update(m.Init()())
 	if !strings.Contains(m.View().Content, "retry") {
@@ -140,14 +141,6 @@ func TestTUIPickerRetryEmptyAndSafeBoundedView(t *testing.T) {
 	}
 	if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Fatal("q did not quit")
-	}
-}
-
-func TestCLITUIRejectsInvalidDiscoveryRegex(t *testing.T) {
-	env := map[string]string{"SONAR_HOST_URL": "http://localhost", "SONAR_TOKEN": "tok", "SONAR_PROJECT_INCLUDE": "["}
-	code, _, errOut := runSona(t, t.Context(), env, "tui")
-	if code != 2 || !strings.Contains(errOut, "invalid SONAR_PROJECT_INCLUDE") {
-		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}
 }
 
@@ -223,12 +216,12 @@ func TestTUIExportIsACommand(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("e should return an export command")
 	}
-	if _, err := os.Stat(exportFile); err == nil {
+	if _, err := os.Stat(report.ExportFile); err == nil {
 		t.Fatal("Update must not write files")
 	}
 
 	msg := cmd()
-	b, err := os.ReadFile(exportFile)
+	b, err := os.ReadFile(report.ExportFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +338,7 @@ func TestTUIDashboardCardsAndBack(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	var m tea.Model = newTUIModel(t.Context(), sonar.New(srv.URL, "tok"), "", "missing", time.Second, time.Minute, regexp.MustCompile(""))
+	var m tea.Model = New(t.Context(), sonar.New(srv.URL, "tok"), "", "missing", time.Second, time.Minute, regexp.MustCompile(""))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = drain(t, m, m.Init())
 	view := m.View().Content

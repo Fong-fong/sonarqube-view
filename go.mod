@@ -1,4 +1,4 @@
-module sonarqube-view
+module github.com/Fong-fong/sonarqube-view
 
 go 1.27.4
 

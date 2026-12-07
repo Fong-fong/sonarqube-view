@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
 )
 
 type Project = core.Project

@@ -12,8 +12,11 @@ import (
 	"slices"
 	"strings"
 
-	"sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
 )
+
+// ExportFile is where `sona export` and the TUI's e key write the checklist.
+const ExportFile = "sonar-issues.md"
 
 // CQIssue is one entry of GitLab's Code Quality report format.
 type CQIssue struct {

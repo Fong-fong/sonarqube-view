@@ -1,4 +1,4 @@
-package main
+package internal_test
 
 import (
 	"go/parser"
@@ -10,10 +10,10 @@ import (
 )
 
 // The functional core must stay free of I/O: HTTP, files and env belong to the
-// shell (internal/sonar, main, the TUI's commands).
+// shell (internal/sonar, internal/cli, the TUI's commands).
 func TestCoreIsPure(t *testing.T) {
 	forbidden := map[string]bool{"os": true, "os/exec": true, "io/fs": true, "net": true, "net/http": true}
-	for _, dir := range []string{"internal/core", "internal/report"} {
+	for _, dir := range []string{"core", "report"} {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
 		checked := 0
 		for _, f := range files {

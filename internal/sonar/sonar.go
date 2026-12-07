@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
 )
 
 type Client struct {

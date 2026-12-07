@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bufio"
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Fong-fong/sonarqube-view/internal/report"
 )
 
 func fakeSonarQube(t *testing.T) *httptest.Server {
@@ -38,7 +40,7 @@ func runSona(t *testing.T, ctx context.Context, env map[string]string, args ...s
 	t.Helper()
 	t.Chdir(t.TempDir())
 	var out, errOut bytes.Buffer
-	code = cli(ctx, args, func(k string) string { return env[k] }, &out, &errOut)
+	code = Run(ctx, "test", args, func(k string) string { return env[k] }, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
@@ -76,11 +78,11 @@ func TestCLIExportToStdout(t *testing.T) {
 
 func TestCLIExportToFile(t *testing.T) {
 	code, out, errOut := runSona(t, context.Background(), sonarEnv(fakeSonarQube(t)), "export")
-	b, err := os.ReadFile(exportFile)
+	b, err := os.ReadFile(report.ExportFile)
 	if code != 0 || err != nil || !strings.HasPrefix(string(b), "# SonarQube issues: proj\n") {
 		t.Fatalf("code=%d err=%v file=%q", code, err, b)
 	}
-	if out != "" || !strings.Contains(errOut, "-> "+exportFile) {
+	if out != "" || !strings.Contains(errOut, "-> "+report.ExportFile) {
 		t.Errorf("stdout=%q stderr=%q", out, errOut)
 	}
 }
@@ -128,7 +130,7 @@ func TestCLIBrokenPipeIsNotAnError(t *testing.T) {
 	env := sonarEnv(fakeSonarQube(t))
 	for _, perr := range brokenPipeErrs { // every form the OS reports it in
 		var errOut bytes.Buffer
-		code := cli(context.Background(), []string{"list"}, func(k string) string { return env[k] }, brokenPipeWriter{perr}, &errOut)
+		code := Run(context.Background(), "test", []string{"list"}, func(k string) string { return env[k] }, brokenPipeWriter{perr}, &errOut)
 		if code != 0 || errOut.Len() != 0 {
 			t.Errorf("%v: code=%d stderr=%q", perr, code, errOut.String())
 		}
@@ -167,7 +169,7 @@ func TestCLIRealErrorWinsOverInterrupt(t *testing.T) {
 	defer cancel()
 	var errOut bytes.Buffer
 	env := sonarEnv(fakeSonarQube(t))
-	code := cli(ctx, []string{"list"}, func(k string) string { return env[k] }, failingWriter{cancel}, &errOut)
+	code := Run(ctx, "test", []string{"list"}, func(k string) string { return env[k] }, failingWriter{cancel}, &errOut)
 	if code != 1 || !strings.Contains(errOut.String(), "disk full") {
 		t.Fatalf("code=%d stderr=%q", code, errOut.String())
 	}
@@ -204,7 +206,7 @@ func TestCLIWebServesAndStops(t *testing.T) {
 	pr, pw := io.Pipe()
 	done := make(chan int, 1)
 	go func() {
-		done <- cli(ctx, []string{"web", "-addr", "127.0.0.1:0"}, func(k string) string { return env[k] }, io.Discard, pw)
+		done <- Run(ctx, "test", []string{"web", "-addr", "127.0.0.1:0"}, func(k string) string { return env[k] }, io.Discard, pw)
 		pw.Close()
 	}()
 
@@ -289,7 +291,7 @@ func TestCLIWebDiscoversAndSwitchesProjects(t *testing.T) {
 			"SONAR_HOST_URL": upstream.URL, "SONAR_TOKEN": "tok",
 			"SONAR_PROJECT_KEY": "other", "SONAR_PROJECT_INCLUDE": "^(alpha|beta)$",
 		}
-		done <- cli(ctx, []string{"web", "-addr", "127.0.0.1:0", "-task-file", taskFile, "-every", "0"}, func(k string) string { return env[k] }, io.Discard, pw)
+		done <- Run(ctx, "test", []string{"web", "-addr", "127.0.0.1:0", "-task-file", taskFile, "-every", "0"}, func(k string) string { return env[k] }, io.Discard, pw)
 		pw.Close()
 	}()
 	defer func() {
@@ -343,5 +345,13 @@ func TestCLIWebDiscoversAndSwitchesProjects(t *testing.T) {
 		if status, _ := request("GET", "/issues?project="+key); status != 404 {
 			t.Errorf("project %q: status %d, want 404", key, status)
 		}
+	}
+}
+
+func TestCLITUIRejectsInvalidDiscoveryRegex(t *testing.T) {
+	env := map[string]string{"SONAR_HOST_URL": "http://localhost", "SONAR_TOKEN": "tok", "SONAR_PROJECT_INCLUDE": "["}
+	code, _, errOut := runSona(t, t.Context(), env, "tui")
+	if code != 2 || !strings.Contains(errOut, "invalid SONAR_PROJECT_INCLUDE") {
+		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}
 }

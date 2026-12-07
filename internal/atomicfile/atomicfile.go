@@ -1,14 +1,15 @@
-package main
+// Package atomicfile writes files so a reader never sees half of one.
+package atomicfile
 
 import (
 	"os"
 	"path/filepath"
 )
 
-// writeFileAtomic writes to a temp file in the same directory, then renames it
+// Write writes to a temp file in the same directory, then renames it
 // over path, so an interrupted run never leaves a half-written report. A
 // symlink is written through, and an existing file keeps its permissions.
-func writeFileAtomic(path string, data []byte) error {
+func Write(path string, data []byte) error {
 	mode := os.FileMode(0o644)
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real

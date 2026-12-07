@@ -45,14 +45,22 @@ You need [Go](https://go.dev/dl/) 1.27 or newer (`brew install go` on macOS).
 ```bash
 git clone https://github.com/Fong-fong/sonarqube-view.git
 cd sonarqube-view
-go run . tui        # or: go run . web, go run . list, ...
+go run ./cmd/sona tui        # or: go run ./cmd/sona web, ... list, ...
 ```
 
 `go run` compiles on every run, so you get each `git pull` immediately without a build step. To use it from any directory, add this function to `~/.zshrc` or `~/.bashrc`. It rebuilds only when the code changed (Go caches the build) and runs in your current directory, so `.scannerwork/` and exported files land where you expect:
 
 ```bash
-sona() { go -C /path/to/sonarqube-view build -o "$HOME/.cache/sona-dev" . && "$HOME/.cache/sona-dev" "$@"; }
+sona() { go -C /path/to/sonarqube-view build -o "$HOME/.cache/sona-dev" ./cmd/sona && "$HOME/.cache/sona-dev" "$@"; }
 ```
+
+### Install with Go
+
+```bash
+go install github.com/Fong-fong/sonarqube-view/cmd/sona@latest
+```
+
+This puts `sona` in `$(go env GOPATH)/bin`. Run it again to update.
 
 ### Build a binary
 
@@ -187,6 +195,20 @@ The `Makefile` is for development only. Run `make` to list the targets:
 | `dev` | Live reload of Go, templ and CSS at http://localhost:7331 |
 | `release` | Cross-compile every platform into `dist/` with `SHA256SUMS` |
 | `clean` | Remove build output |
+
+The code is laid out as:
+
+| Path | What it holds |
+|---|---|
+| `cmd/sona` | `main`: signal handling and exit code only |
+| `internal/cli` | Commands and flags, wiring, exit codes |
+| `internal/core` | Domain types and every decision, as pure functions (no I/O; a test enforces it) |
+| `internal/sonar` | The HTTP client for SonarQube's Web API |
+| `internal/store` | A shared, refreshable read of one project |
+| `internal/report` | Renders TSV, JSON Lines, Markdown, Code Quality JSON and HTML (pure) |
+| `internal/tui` | `sona tui`: the dashboard (`picker.go`) and the issue table (`issues.go`) |
+| `internal/web` | `sona web`: handlers, templ views and the embedded static files |
+| `internal/atomicfile` | Writes report files through a temp file and rename |
 
 The web views live in `internal/web/views.templ`. After editing them, run `make generate css`. Tailwind classes that are built dynamically must also appear in full in `web.go`.
 

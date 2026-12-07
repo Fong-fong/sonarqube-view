@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"sonarqube-view/internal/core"
-	"sonarqube-view/internal/sonar"
-	"sonarqube-view/internal/store"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/sonar"
+	"github.com/Fong-fong/sonarqube-view/internal/store"
 )
 
 var twoIssues = core.Result{Project: "proj", Gate: core.Gate{Status: "ERROR"}, Issues: []core.Issue{

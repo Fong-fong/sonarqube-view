@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"sonarqube-view/internal/sonar"
+	"github.com/Fong-fong/sonarqube-view/internal/sonar"
 )
 
 // newOverview serves a dashboard over a fake SonarQube with a failing alpha

@@ -45,14 +45,22 @@ sona แสดง issues ที่ยังเปิดอยู่และ Qua
 ```bash
 git clone https://github.com/Fong-fong/sonarqube-view.git
 cd sonarqube-view
-go run . tui        # หรือ go run . web, go run . list, ...
+go run ./cmd/sona tui        # หรือ go run ./cmd/sona web, ... list, ...
 ```
 
 `go run` compile ใหม่ทุกครั้งที่รัน หลัง `git pull` จึงได้โค้ดใหม่ทันทีโดยไม่ต้อง build ถ้าอยากเรียกจาก folder ไหนก็ได้ ให้เพิ่ม function นี้ใน `~/.zshrc` หรือ `~/.bashrc` ซึ่งจะ build ใหม่เฉพาะเมื่อโค้ดเปลี่ยน (Go cache ไว้) และรันใน folder ปัจจุบัน `.scannerwork/` และไฟล์ที่ export จึงอยู่ในที่ที่ควรเป็น:
 
 ```bash
-sona() { go -C /path/to/sonarqube-view build -o "$HOME/.cache/sona-dev" . && "$HOME/.cache/sona-dev" "$@"; }
+sona() { go -C /path/to/sonarqube-view build -o "$HOME/.cache/sona-dev" ./cmd/sona && "$HOME/.cache/sona-dev" "$@"; }
 ```
+
+### ติดตั้งด้วย Go
+
+```bash
+go install github.com/Fong-fong/sonarqube-view/cmd/sona@latest
+```
+
+ได้ `sona` อยู่ใน `$(go env GOPATH)/bin` รันคำสั่งเดิมอีกครั้งเพื่ออัปเดต
 
 ### build เป็น binary
 
@@ -187,6 +195,20 @@ sona export                       # ได้ sonar-issues.md
 | `dev` | live reload ทั้ง Go, templ และ CSS ที่ http://localhost:7331 |
 | `release` | cross-compile ทุก platform ลง `dist/` พร้อม `SHA256SUMS` |
 | `clean` | ลบไฟล์ที่ build |
+
+โครงสร้างโค้ด:
+
+| Path | มีอะไร |
+|---|---|
+| `cmd/sona` | `main`: จัดการ signal และ exit code เท่านั้น |
+| `internal/cli` | คำสั่งและ flag, การเชื่อมส่วนต่าง ๆ, exit code |
+| `internal/core` | domain types และทุกการตัดสินใจ เป็น pure function (ไม่มี I/O มี test บังคับไว้) |
+| `internal/sonar` | HTTP client สำหรับ Web API ของ SonarQube |
+| `internal/store` | การอ่านข้อมูลหนึ่งโปรเจกต์ที่ใช้ร่วมกันและโหลดใหม่ได้ |
+| `internal/report` | สร้าง TSV, JSON Lines, Markdown, Code Quality JSON และ HTML (pure) |
+| `internal/tui` | `sona tui`: หน้ารวม (`picker.go`) และตาราง issues (`issues.go`) |
+| `internal/web` | `sona web`: handler, templ view และไฟล์ static ที่ฝังไว้ |
+| `internal/atomicfile` | เขียนไฟล์ report ผ่านไฟล์ชั่วคราวแล้ว rename |
 
 หน้าเว็บอยู่ที่ `internal/web/views.templ` แก้แล้วรัน `make generate css` class ของ Tailwind ที่ประกอบแบบ dynamic ต้องเขียนชื่อเต็มไว้ใน `web.go` ด้วย
 
