@@ -15,6 +15,8 @@ sona แสดง issues ที่ยังเปิดอยู่และ Qua
 | `sona ci` | GitLab Code Quality JSON และรายงาน HTML, exit 1 ถ้า gate ไม่ผ่าน |
 | `sona version` | แสดงเวอร์ชัน |
 
+![sona tui: การ์ดของแต่ละโปรเจกต์ พร้อม Quality Gate และจำนวน issue](docs/images/tui-dashboard.svg)
+
 ## เริ่มต้นใช้งาน
 
 1. สร้าง user token ใน SonarQube (**My Account → Security**) token ต้องมีสิทธิ์ **Browse** ในโปรเจกต์ที่ต้องการดู และ **See Source Code** ถ้าอยากเห็นโค้ดใน `sona web`
@@ -106,6 +108,8 @@ make build          # ได้ bin/sona
 
 การ์ดโหลดใหม่ทุก `-every` (ค่าเริ่มต้น `1m`, `0` = โหลดเฉพาะตอนกด `r`) ส่วนหน้ารายการ issues โหลดใหม่เฉพาะตอนกด `r`
 
+![sona tui: issues ของโปรเจกต์เดียว เรียง BLOCKER ก่อน](docs/images/tui-issues.svg)
+
 ## sona web
 
 ```bash
@@ -114,6 +118,8 @@ sona web -addr 127.0.0.1:9000 -every 10m
 ```
 
 หน้าแรกเป็นการ์ดโปรเจกต์แบบเดียวกับใน TUI คลิกการ์ดเพื่อดู issues (`/issues?project=<key>`) ซึ่งกรองตาม severity และค้นหาจาก message, rule หรือไฟล์ได้ URL เปลี่ยนตามตัวกรอง จึงแชร์ลิงก์ได้ กด **Details** เพื่อดูคำอธิบาย rule และโค้ดรอบจุดที่พบ issue
+
+![sona web: issues ของโปรเจกต์เดียว พร้อมตัวกรอง severity และช่องค้นหา](docs/images/web-issues.png)
 
 - sona เก็บ cache ไว้และดึงจาก SonarQube ใหม่ทุก `-every` (ค่าเริ่มต้น `5m`, `0` = เฉพาะตอนกด **Reload from SonarQube**)
 - หน้าเว็บ poll ทุก 30 วินาที ถ้าข้อมูลไม่เปลี่ยนจะได้ `304 Not Modified`

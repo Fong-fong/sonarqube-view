@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="998" height="286" viewBox="0 0 998 286" role="img" aria-label="sona tui: Payments API">
+<rect width="100%" height="100%" rx="8" fill="#0d1117"/>
+<circle cx="18" cy="15" r="5.5" fill="#ff5f57"/><circle cx="36" cy="15" r="5.5" fill="#febc2e"/><circle cx="54" cy="15" r="5.5" fill="#28c840"/>
+<text x="499" y="19" fill="#8b949e" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" text-anchor="middle">sona tui: Payments API</text>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14">
+<text x="16.0" y="46" fill="#c9d1d9" font-weight="bold" textLength="100.8" lengthAdjust="spacingAndGlyphs">payments-api</text>
+<text x="133.6" y="46" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">gate</text>
+<text x="175.6" y="46" fill="#ff7b72" font-weight="bold" textLength="42.0" lengthAdjust="spacingAndGlyphs">ERROR</text>
+<text x="234.4" y="46" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">8/8</text>
+<text x="268.0" y="46" fill="#c9d1d9" textLength="50.4" lengthAdjust="spacingAndGlyphs">issues</text>
+<text x="335.2" y="46" fill="#c9d1d9" textLength="50.4" lengthAdjust="spacingAndGlyphs">filter</text>
+<text x="394.0" y="46" fill="#c9d1d9" font-weight="bold" textLength="25.2" lengthAdjust="spacingAndGlyphs">ALL</text>
+<text x="24.4" y="65" fill="#c9d1d9" font-weight="bold" textLength="67.2" lengthAdjust="spacingAndGlyphs">Severity</text>
+<text x="116.8" y="65" fill="#c9d1d9" font-weight="bold" textLength="33.6" lengthAdjust="spacingAndGlyphs">Type</text>
+<text x="242.8" y="65" fill="#c9d1d9" font-weight="bold" textLength="67.2" lengthAdjust="spacingAndGlyphs">Location</text>
+<text x="595.6" y="65" fill="#c9d1d9" font-weight="bold" textLength="58.8" lengthAdjust="spacingAndGlyphs">Message</text>
+<rect x="16.0" y="70.0" width="924.0" height="19" fill="#39c5cf"/>
+<text x="24.4" y="84" fill="#484f58" font-weight="bold" textLength="58.8" lengthAdjust="spacingAndGlyphs">BLOCKER</text>
+<text x="116.8" y="84" fill="#484f58" font-weight="bold" textLength="109.2" lengthAdjust="spacingAndGlyphs">VULNERABILITY</text>
+<text x="242.8" y="84" fill="#484f58" font-weight="bold" textLength="193.2" lengthAdjust="spacingAndGlyphs">internal/db/query.go:48</text>
+<text x="595.6" y="84" fill="#484f58" font-weight="bold" textLength="33.6" lengthAdjust="spacingAndGlyphs">Make</text>
+<text x="637.6" y="84" fill="#484f58" font-weight="bold" textLength="33.6" lengthAdjust="spacingAndGlyphs">sure</text>
+<text x="679.6" y="84" fill="#484f58" font-weight="bold" textLength="42.0" lengthAdjust="spacingAndGlyphs">using</text>
+<text x="730.0" y="84" fill="#484f58" font-weight="bold" textLength="8.4" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="746.8" y="84" fill="#484f58" font-weight="bold" textLength="92.4" lengthAdjust="spacingAndGlyphs">dynamically</text>
+<text x="847.6" y="84" fill="#484f58" font-weight="bold" textLength="84.0" lengthAdjust="spacingAndGlyphs">formatted…</text>
+<text x="24.4" y="103" fill="#c9d1d9" textLength="67.2" lengthAdjust="spacingAndGlyphs">CRITICAL</text>
+<text x="116.8" y="103" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">BUG</text>
+<text x="242.8" y="103" fill="#c9d1d9" textLength="235.2" lengthAdjust="spacingAndGlyphs">internal/charge/retry.go:112</text>
+<text x="595.6" y="103" fill="#c9d1d9" textLength="67.2" lengthAdjust="spacingAndGlyphs">Refactor</text>
+<text x="671.2" y="103" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">this</text>
+<text x="713.2" y="103" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">loop</text>
+<text x="755.2" y="103" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs">to</text>
+<text x="780.4" y="103" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs">do</text>
+<text x="805.6" y="103" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">more</text>
+<text x="847.6" y="103" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">than</text>
+<text x="889.6" y="103" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">one</text>
+<text x="923.2" y="103" fill="#c9d1d9" textLength="8.4" lengthAdjust="spacingAndGlyphs">…</text>
+<text x="24.4" y="122" fill="#c9d1d9" textLength="67.2" lengthAdjust="spacingAndGlyphs">CRITICAL</text>
+<text x="116.8" y="122" fill="#c9d1d9" textLength="84.0" lengthAdjust="spacingAndGlyphs">CODE_SMELL</text>
+<text x="242.8" y="122" fill="#c9d1d9" textLength="235.2" lengthAdjust="spacingAndGlyphs">internal/charge/charge.go:73</text>
+<text x="595.6" y="122" fill="#c9d1d9" textLength="67.2" lengthAdjust="spacingAndGlyphs">Refactor</text>
+<text x="671.2" y="122" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">this</text>
+<text x="713.2" y="122" fill="#c9d1d9" textLength="50.4" lengthAdjust="spacingAndGlyphs">method</text>
+<text x="772.0" y="122" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs">to</text>
+<text x="797.2" y="122" fill="#c9d1d9" textLength="50.4" lengthAdjust="spacingAndGlyphs">reduce</text>
+<text x="856.0" y="122" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">its</text>
+<text x="889.6" y="122" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">Cogn…</text>
+<text x="24.4" y="141" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">MAJOR</text>
+<text x="116.8" y="141" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">BUG</text>
+<text x="242.8" y="141" fill="#c9d1d9" textLength="252.0" lengthAdjust="spacingAndGlyphs">internal/webhook/handler.go:39</text>
+<text x="595.6" y="141" fill="#c9d1d9" textLength="58.8" lengthAdjust="spacingAndGlyphs">Correct</text>
+<text x="662.8" y="141" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">one</text>
+<text x="696.4" y="141" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="721.6" y="141" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">the</text>
+<text x="755.2" y="141" fill="#c9d1d9" textLength="75.6" lengthAdjust="spacingAndGlyphs">identical</text>
+<text x="839.2" y="141" fill="#c9d1d9" textLength="92.4" lengthAdjust="spacingAndGlyphs">sub-expres…</text>
+<text x="24.4" y="160" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">MAJOR</text>
+<text x="116.8" y="160" fill="#c9d1d9" textLength="84.0" lengthAdjust="spacingAndGlyphs">CODE_SMELL</text>
+<text x="242.8" y="160" fill="#c9d1d9" textLength="243.6" lengthAdjust="spacingAndGlyphs">internal/charge/charge.go:140</text>
+<text x="595.6" y="160" fill="#c9d1d9" textLength="50.4" lengthAdjust="spacingAndGlyphs">Define</text>
+<text x="654.4" y="160" fill="#c9d1d9" textLength="8.4" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="671.2" y="160" fill="#c9d1d9" textLength="67.2" lengthAdjust="spacingAndGlyphs">constant</text>
+<text x="746.8" y="160" fill="#c9d1d9" textLength="58.8" lengthAdjust="spacingAndGlyphs">instead</text>
+<text x="814.0" y="160" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs">of</text>
+<text x="839.2" y="160" fill="#c9d1d9" textLength="92.4" lengthAdjust="spacingAndGlyphs">duplicatin…</text>
+<text x="24.4" y="179" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">MAJOR</text>
+<text x="116.8" y="179" fill="#c9d1d9" textLength="84.0" lengthAdjust="spacingAndGlyphs">CODE_SMELL</text>
+<text x="242.8" y="179" fill="#c9d1d9" textLength="176.4" lengthAdjust="spacingAndGlyphs">cmd/server/main.go:22</text>
+<text x="595.6" y="179" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">Add</text>
+<text x="629.2" y="179" fill="#c9d1d9" textLength="8.4" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="646.0" y="179" fill="#c9d1d9" textLength="50.4" lengthAdjust="spacingAndGlyphs">nested</text>
+<text x="704.8" y="179" fill="#c9d1d9" textLength="58.8" lengthAdjust="spacingAndGlyphs">comment</text>
+<text x="772.0" y="179" fill="#c9d1d9" textLength="84.0" lengthAdjust="spacingAndGlyphs">explaining</text>
+<text x="864.4" y="179" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">why</text>
+<text x="898.0" y="179" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">thi…</text>
+<text x="24.4" y="198" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">MINOR</text>
+<text x="116.8" y="198" fill="#c9d1d9" textLength="84.0" lengthAdjust="spacingAndGlyphs">CODE_SMELL</text>
+<text x="242.8" y="198" fill="#c9d1d9" textLength="235.2" lengthAdjust="spacingAndGlyphs">internal/config/config.go:15</text>
+<text x="595.6" y="198" fill="#c9d1d9" textLength="50.4" lengthAdjust="spacingAndGlyphs">Rename</text>
+<text x="654.4" y="198" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">this</text>
+<text x="696.4" y="198" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">local</text>
+<text x="746.8" y="198" fill="#c9d1d9" textLength="67.2" lengthAdjust="spacingAndGlyphs">variable</text>
+<text x="822.4" y="198" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs">to</text>
+<text x="847.6" y="198" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">match</text>
+<text x="898.0" y="198" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">the…</text>
+<text x="16.0" y="217" fill="#c9d1d9" font-weight="bold" textLength="67.2" lengthAdjust="spacingAndGlyphs">go:S2077</text>
+<text x="100.0" y="217" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">Make</text>
+<text x="142.0" y="217" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">sure</text>
+<text x="184.0" y="217" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">using</text>
+<text x="234.4" y="217" fill="#c9d1d9" textLength="8.4" lengthAdjust="spacingAndGlyphs">a</text>
+<text x="251.2" y="217" fill="#c9d1d9" textLength="92.4" lengthAdjust="spacingAndGlyphs">dynamically</text>
+<text x="352.0" y="217" fill="#c9d1d9" textLength="75.6" lengthAdjust="spacingAndGlyphs">formatted</text>
+<text x="436.0" y="217" fill="#c9d1d9" textLength="25.2" lengthAdjust="spacingAndGlyphs">SQL</text>
+<text x="469.6" y="217" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">query</text>
+<text x="520.0" y="217" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs">is</text>
+<text x="545.2" y="217" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacingAndGlyphs">safe</text>
+<text x="587.2" y="217" fill="#c9d1d9" textLength="42.0" lengthAdjust="spacingAndGlyphs">here.</text>
+<text x="16.0" y="236" fill="#6e7681" textLength="546.0" lengthAdjust="spacingAndGlyphs">https://sonar.example.com/project/issues?id=payments-api&amp;open=AX1</text>
+<text x="16.0" y="255" fill="#6e7681" textLength="25.2" lengthAdjust="spacingAndGlyphs">↑/↓</text>
+<text x="49.6" y="255" fill="#6e7681" textLength="33.6" lengthAdjust="spacingAndGlyphs">move</text>
+<text x="91.6" y="255" fill="#6e7681" textLength="8.4" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="108.4" y="255" fill="#6e7681" textLength="8.4" lengthAdjust="spacingAndGlyphs">s</text>
+<text x="125.2" y="255" fill="#6e7681" textLength="67.2" lengthAdjust="spacingAndGlyphs">severity</text>
+<text x="200.8" y="255" fill="#6e7681" textLength="50.4" lengthAdjust="spacingAndGlyphs">filter</text>
+<text x="259.6" y="255" fill="#6e7681" textLength="8.4" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="276.4" y="255" fill="#6e7681" textLength="8.4" lengthAdjust="spacingAndGlyphs">e</text>
+<text x="293.2" y="255" fill="#6e7681" textLength="50.4" lengthAdjust="spacingAndGlyphs">export</text>
+<text x="352.0" y="255" fill="#6e7681" textLength="126.0" lengthAdjust="spacingAndGlyphs">sonar-issues.md</text>
+<text x="486.4" y="255" fill="#6e7681" textLength="8.4" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="503.2" y="255" fill="#6e7681" textLength="8.4" lengthAdjust="spacingAndGlyphs">r</text>
+<text x="520.0" y="255" fill="#6e7681" textLength="50.4" lengthAdjust="spacingAndGlyphs">reload</text>
+<text x="578.8" y="255" fill="#6e7681" textLength="8.4" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="595.6" y="255" fill="#6e7681" textLength="25.2" lengthAdjust="spacingAndGlyphs">esc</text>
+<text x="629.2" y="255" fill="#6e7681" textLength="67.2" lengthAdjust="spacingAndGlyphs">projects</text>
+<text x="704.8" y="255" fill="#6e7681" textLength="8.4" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="721.6" y="255" fill="#6e7681" textLength="8.4" lengthAdjust="spacingAndGlyphs">q</text>
+<text x="738.4" y="255" fill="#6e7681" textLength="33.6" lengthAdjust="spacingAndGlyphs">quit</text>
+<text x="788.8" y="255" fill="#c9d1d9" textLength="50.4" lengthAdjust="spacingAndGlyphs">loaded</text>
+<text x="847.6" y="255" fill="#c9d1d9" textLength="67.2" lengthAdjust="spacingAndGlyphs">09:41:02</text>
+</g></svg>

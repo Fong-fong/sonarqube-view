@@ -15,6 +15,8 @@ It works with SonarQube Server and SonarQube Community Build. It handles both se
 | `sona ci` | GitLab Code Quality JSON plus an HTML report; exits 1 when the gate fails |
 | `sona version` | The version |
 
+![sona tui: a dashboard card for each project with its quality gate and issue counts](docs/images/tui-dashboard.svg)
+
 ## Quick start
 
 1. Create a user token in SonarQube (**My Account → Security**). It needs **Browse** on the projects you want to see, and **See Source Code** if you want code snippets in `sona web`.
@@ -106,6 +108,8 @@ Without one, it shows a card for each project: the quality gate with its failing
 
 The cards refresh every `-every` (default `1m`; `0` refreshes only on `r`). The issue list refreshes only when you press `r`.
 
+![sona tui: the issues of one project, BLOCKER first](docs/images/tui-issues.svg)
+
 ## sona web
 
 ```bash
@@ -114,6 +118,8 @@ sona web -addr 127.0.0.1:9000 -every 10m
 ```
 
 The front page shows the same project cards as the TUI. Click a card to see its issues (`/issues?project=<key>`), where you can filter by severity and search by message, rule or file. The URL follows the filters, so you can share a link. **Details** shows the rule description and the code around the issue.
+
+![sona web: the issues of one project with severity filter and search](docs/images/web-issues.png)
 
 - sona caches the data and reads SonarQube again every `-every` (default `5m`; `0` reads only when you press **Reload from SonarQube**).
 - The page polls every 30 seconds and gets `304 Not Modified` when nothing changed.
