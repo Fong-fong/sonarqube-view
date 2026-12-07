@@ -20,7 +20,7 @@ CSS_OUT := internal/web/static/app.css
 .PHONY: help test vet build tui generate tailwind css check-generated dev dev-web dev-css release clean
 
 help: ## list targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "%-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 test: ## run unit tests
 	go test ./...
@@ -82,7 +82,7 @@ release: test ## cross-compile sona for Windows, macOS and Linux into dist/
 		out=dist/sona-$(VERSION)-$$os-$$arch$$ext; echo $$out; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o $$out . || exit 1; \
 	done
-	@cd dist && sha256sum sona-* > SHA256SUMS
+	@cd dist && if command -v sha256sum >/dev/null 2>&1; then sha256sum sona-*; else shasum -a 256 sona-*; fi > SHA256SUMS
 
 clean: ## remove build output
 	rm -rf bin dist
