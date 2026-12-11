@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
 )
 
 var listResult = core.Result{Project: "com.acme:app", Issues: []core.Issue{

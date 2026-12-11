@@ -48,6 +48,7 @@ type Issue struct {
 	Component string   `json:"component"`
 	Line      int      `json:"line"`
 	Message   string   `json:"message"`
+	Impacts   []Impact `json:"impacts"`
 }
 
 type Condition struct {

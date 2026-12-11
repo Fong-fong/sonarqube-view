@@ -9,7 +9,7 @@ import (
 
 	"github.com/microcosm-cc/bluemonday"
 
-	"sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
 )
 
 // No attributes: upstream markup cannot install htmx or Alpine handlers.

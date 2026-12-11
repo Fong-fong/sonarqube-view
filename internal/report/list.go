@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
 )
 
 // oneLine keeps a message on one line so each issue stays one record for grep, cut and awk.

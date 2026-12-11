@@ -1,8 +1,6 @@
-// sona pulls open issues and the quality gate from a SonarQube
-// Community server: "sona tui" browses them, "sona list" prints them for
-// pipes, "sona export" writes a checklist for an AI agent, "sona ci" writes
-// GitLab Code Quality JSON + HTML.
-package main
+// Package cli is sona's command line: it parses the command and flags, wires
+// the SonarQube client to the chosen front end, and maps errors to exit codes.
+package cli
 
 import (
 	"context"
@@ -12,20 +10,17 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"regexp"
-	"syscall"
 	"time"
 
-	"sonarqube-view/internal/core"
-	"sonarqube-view/internal/report"
-	"sonarqube-view/internal/sonar"
-	"sonarqube-view/internal/web"
+	"github.com/Fong-fong/sonarqube-view/internal/atomicfile"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/report"
+	"github.com/Fong-fong/sonarqube-view/internal/sonar"
+	"github.com/Fong-fong/sonarqube-view/internal/tui"
+	"github.com/Fong-fong/sonarqube-view/internal/web"
 )
-
-// version is set at release build time: -ldflags "-X main.version=..."
-var version = "dev"
 
 const usage = `sona: SonarQube Community issues in your terminal, CI and AI workflow
 
@@ -46,18 +41,9 @@ Data goes to stdout, status to stderr. Ctrl+C stops list/export/ci cleanly
 In the TUI, q or Ctrl+C quits.
 `
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-ctx.Done()
-		stop() // restore default handling: a second Ctrl+C kills the process at once
-	}()
-	os.Exit(cli(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
-}
-
-// cli is the whole program minus process wiring, so tests can run it with
+// Run is the whole program minus process wiring, so tests can run it with
 // their own args, environment and output streams. It returns the exit code.
-func cli(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+func Run(ctx context.Context, version string, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -91,7 +77,7 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case "list":
 		asJSON = fs.Bool("json", false, "print JSON Lines instead of tab-separated values")
 	case "export":
-		out = fs.String("o", exportFile, `output Markdown file, or "-" for stdout`)
+		out = fs.String("o", report.ExportFile, `output Markdown file, or "-" for stdout`)
 	case "ci":
 		out = fs.String("out", "sonar-report", "output directory")
 		failGate = fs.Bool("fail-on-gate", true, "exit 1 when the quality gate is ERROR")
@@ -124,7 +110,7 @@ func cli(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 	switch cmd {
 	case "tui":
-		err = runTUI(ctx, newTUIModel(ctx, c, project, *taskFile, *wait, *every, include))
+		err = tui.Run(ctx, tui.New(ctx, c, project, *taskFile, *wait, *every, include))
 	case "web":
 		err = serveWeb(ctx, c, *addr, project, *taskFile, include, *wait, *every, stderr)
 	default:
@@ -176,7 +162,7 @@ func run(cmd string, r core.Result, host, out string, asJSON, failGate bool, std
 			if _, err := stdout.Write(md); err != nil {
 				return err
 			}
-		} else if err := writeFileAtomic(out, md); err != nil {
+		} else if err := atomicfile.Write(out, md); err != nil {
 			return err
 		}
 		fmt.Fprintf(stderr, "%s: %d open issues -> %s\n", r.Project, len(r.Issues), dest)
@@ -206,10 +192,10 @@ func writeCI(outDir, host string, r core.Result) error {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
 	}
-	if err := writeFileAtomic(filepath.Join(outDir, "gl-code-quality-report.json"), cq); err != nil {
+	if err := atomicfile.Write(filepath.Join(outDir, "gl-code-quality-report.json"), cq); err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(outDir, "index.html"), page)
+	return atomicfile.Write(filepath.Join(outDir, "index.html"), page)
 }
 
 // isBrokenPipe reports whether err means stdout's reader has gone.

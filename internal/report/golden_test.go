@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/*.golden from the current output")

@@ -140,3 +140,79 @@ func TestSummaryCountsWithoutLoadingIssues(t *testing.T) {
 		t.Fatalf("summary = %+v", s)
 	}
 }
+
+// A server older than 10.4 ignores issueStatuses, so it is asked for
+// resolved=false instead, and the two are never sent together.
+func TestIssuesOnOldServerUseResolved(t *testing.T) {
+	versionCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/api/server/version":
+			versionCalls++
+			w.Write([]byte("9.9.4.87374"))
+		case "/api/issues/search":
+			if q.Get("resolved") != "false" || q.Has("issueStatuses") {
+				t.Errorf("bad query: %s", r.URL.RawQuery)
+			}
+			if q.Has("facets") {
+				if q.Get("facets") != "severities,types" {
+					t.Errorf("old server asked for facets it lacks: %s", r.URL.RawQuery)
+				}
+				w.Write([]byte(`{"total":0,"facets":[]}`))
+				return
+			}
+			w.Write([]byte(`{"paging":{"total":1},"issues":[{"key":"A","severity":"MAJOR","type":"BUG"}]}`))
+		case "/api/qualitygates/project_status":
+			w.Write([]byte(`{"projectStatus":{"status":"OK"}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok")
+	if is, err := c.Issues(context.Background(), "proj"); err != nil || len(is) != 1 {
+		t.Fatalf("issues = %+v, %v", is, err)
+	}
+	if _, err := c.Summary(context.Background(), "proj"); err != nil {
+		t.Fatal(err)
+	}
+	if versionCalls != 1 {
+		t.Fatalf("version read %d times, want once", versionCalls)
+	}
+}
+
+// A server that sends only impacts still gets severities and types.
+func TestImpactsFillMissingSeverityAndType(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/api/server/version":
+			w.Write([]byte("2026.1.0.1"))
+		case "/api/issues/search":
+			if q.Has("facets") {
+				w.Write([]byte(`{"total":3,"facets":[
+					{"property":"impactSeverities","values":[{"val":"HIGH","count":1},{"val":"LOW","count":2}]},
+					{"property":"impactSoftwareQualities","values":[{"val":"SECURITY","count":1},{"val":"MAINTAINABILITY","count":2}]}]}`))
+				return
+			}
+			w.Write([]byte(`{"paging":{"total":2},"issues":[
+				{"key":"A","impacts":[{"softwareQuality":"MAINTAINABILITY","severity":"LOW"}]},
+				{"key":"B","impacts":[{"softwareQuality":"SECURITY","severity":"BLOCKER"}]}]}`))
+		case "/api/qualitygates/project_status":
+			w.Write([]byte(`{"projectStatus":{"status":"OK"}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok")
+	is, err := c.Issues(context.Background(), "proj")
+	if err != nil || len(is) != 2 || is[0].Key != "B" || is[0].Severity != "BLOCKER" || is[0].Type != "VULNERABILITY" || is[1].Severity != "MINOR" || is[1].Type != "CODE_SMELL" {
+		t.Fatalf("issues = %+v, %v", is, err)
+	}
+	s, err := c.Summary(context.Background(), "proj")
+	if err != nil || s.Severities["CRITICAL"] != 1 || s.Severities["MINOR"] != 2 || s.Types["VULNERABILITY"] != 1 || s.Types["CODE_SMELL"] != 2 {
+		t.Fatalf("summary = %+v, %v", s, err)
+	}
+}

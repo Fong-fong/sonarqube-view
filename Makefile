@@ -20,7 +20,7 @@ CSS_OUT := internal/web/static/app.css
 .PHONY: help test vet build tui generate tailwind css check-generated dev dev-web dev-css release clean
 
 help: ## list targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "%-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 test: ## run unit tests
 	go test ./...
@@ -29,10 +29,10 @@ vet: ## go vet
 	go vet ./...
 
 build: ## build sona for this machine into bin/
-	go build -ldflags "$(LDFLAGS)" -o bin/sona$(EXE) .
+	go build -ldflags "$(LDFLAGS)" -o bin/sona$(EXE) ./cmd/sona
 
 tui: ## run the TUI from source (needs SONAR_HOST_URL, SONAR_TOKEN)
-	go run . tui
+	go run ./cmd/sona tui
 
 generate: ## regenerate *_templ.go from the .templ views (commit the result)
 	go tool templ generate
@@ -73,16 +73,16 @@ dev-css: ## rebuild app.css whenever the views change
 	$(TAILWIND_BUILD) --watch
 
 dev-web: ## live reload: rebuild on .templ/.go changes, browse http://localhost:7331
-	go tool templ generate --watch --proxy=http://127.0.0.1:8080 --cmd="go run . web"
+	go tool templ generate --watch --proxy=http://127.0.0.1:8080 --cmd="go run ./cmd/sona web"
 
 release: test ## cross-compile sona for Windows, macOS and Linux into dist/
 	@rm -rf dist && mkdir -p dist
 	@for p in $(PLATFORMS); do \
 		os=$${p%/*}; arch=$${p#*/}; ext=; [ $$os = windows ] && ext=.exe; \
 		out=dist/sona-$(VERSION)-$$os-$$arch$$ext; echo $$out; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o $$out . || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o $$out ./cmd/sona || exit 1; \
 	done
-	@cd dist && sha256sum sona-* > SHA256SUMS
+	@cd dist && if command -v sha256sum >/dev/null 2>&1; then sha256sum sona-*; else shasum -a 256 sona-*; fi > SHA256SUMS
 
 clean: ## remove build output
 	rm -rf bin dist

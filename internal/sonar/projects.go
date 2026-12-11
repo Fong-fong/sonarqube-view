@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
 )
 
 type Project = core.Project
@@ -42,21 +42,29 @@ func (c *Client) Summary(ctx context.Context, project string) (core.Summary, err
 			}
 		}
 	}
-	q := url.Values{"componentKeys": {project}, "issueStatuses": {"OPEN,CONFIRMED"}, "ps": {"1"}, "facets": {"severities,types"}}
+	v := c.Version(ctx)
+	param, value := core.OpenIssueFilter(v)
+	q := url.Values{"componentKeys": {project}, param: {value}, "ps": {"1"}, "facets": {core.SummaryFacets(v)}}
 	if err := c.get(ctx, "/api/issues/search", q, &r); err != nil {
 		return core.Summary{}, err
 	}
 	s := core.Summary{Total: r.Total, Severities: map[core.Severity]int{}, Types: map[string]int{}}
+	impactSev, impactQual := map[string]int{}, map[string]int{}
 	for _, f := range r.Facets {
-		for _, v := range f.Values {
+		for _, fv := range f.Values {
 			switch f.Property {
 			case "severities":
-				s.Severities[core.Severity(v.Val)] = v.Count
+				s.Severities[core.Severity(fv.Val)] = fv.Count
 			case "types":
-				s.Types[v.Val] = v.Count
+				s.Types[fv.Val] = fv.Count
+			case "impactSeverities":
+				impactSev[fv.Val] = fv.Count
+			case "impactSoftwareQualities":
+				impactQual[fv.Val] = fv.Count
 			}
 		}
 	}
+	core.AddImpactCounts(&s, impactSev, impactQual)
 	var err error
 	s.Gate, err = c.Gate(ctx, project)
 	return s, err

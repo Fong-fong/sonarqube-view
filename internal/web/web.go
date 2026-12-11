@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"sonarqube-view/internal/core"
-	"sonarqube-view/internal/sonar"
-	"sonarqube-view/internal/store"
+	"github.com/Fong-fong/sonarqube-view/internal/core"
+	"github.com/Fong-fong/sonarqube-view/internal/sonar"
+	"github.com/Fong-fong/sonarqube-view/internal/store"
 )
 
 //go:generate go tool templ generate
